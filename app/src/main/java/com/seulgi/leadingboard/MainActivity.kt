@@ -21,6 +21,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Callable
@@ -28,8 +29,10 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 class MainActivity : AppCompatActivity() {
 
@@ -37,8 +40,16 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var pageLoaded = false
     private val loading = AtomicBoolean(false)
+    private val scanning = AtomicBoolean(false)
 
     private val executor: ThreadPoolExecutor = ThreadPoolExecutor(
+        12, 12, 60L, TimeUnit.SECONDS, LinkedBlockingQueue()
+    ).apply {
+        allowCoreThreadTimeOut(true)
+    }
+
+    // v1.3 조건검색 전용 워커 풀 (12스레드) — 스냅샷 풀과 분리해 서로 굶기지 않게
+    private val scanExecutor: ThreadPoolExecutor = ThreadPoolExecutor(
         12, 12, 60L, TimeUnit.SECONDS, LinkedBlockingQueue()
     ).apply {
         allowCoreThreadTimeOut(true)
@@ -50,6 +61,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun requestLive() {
             startSnapshot()
+        }
+
+        @JavascriptInterface
+        fun runConditionScan() {
+            startConditionScan()
         }
     }
 
@@ -123,6 +139,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         executor.shutdownNow()
+        scanExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -675,7 +692,482 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // =====================================================================
+    // v1.3 조건검색 스캔 — scheduled-actions/🔎-장중-통합-조건검색기-5분-체크/check.sh
+    // 의 후보 풀·3개 조건식(세력_돌파 · 정배열_이격 · 초강세업글_돌파)을 그대로 이식.
+    // 기준일은 오늘이 아니라 '가장 최근 거래일'(삼성전자 005930 마지막 일봉)을 쓴다.
+    // =====================================================================
+
+    private data class ScanCandidate(
+        val code: String,
+        val name: String,
+        val closeP: Long,
+        val rate: Double,
+        val mcap: Long
+    )
+
+    private data class DayBar(
+        val date: String,
+        val o: Long,
+        val h: Long,
+        val l: Long,
+        val c: Long,
+        val v: Long
+    )
+
+    private class ScanHit(
+        val formula: String,
+        val code: String,
+        val name: String,
+        val cp: Long,
+        val op: Long,
+        val hi: Long,
+        val lo: Long,
+        val prev: Long,
+        val rate: Double,
+        val tvEok: Long
+    ) {
+        var prevHit: Boolean = false
+        var prevBreakout: String = ""
+
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("formula", formula)
+            put("code", code)
+            put("name", name)
+            put("cp", cp)
+            put("op", op)
+            put("hi", hi)
+            put("lo", lo)
+            put("prev", prev)
+            put("rate", rate)
+            put("tv_eok", tvEok)
+            put("session", "KRX")
+            put("prevHit", prevHit)
+            put("prevBreakout", prevBreakout)
+        }
+    }
+
+    private fun round1(v: Double): Double = Math.round(v * 10.0) / 10.0
+
+    private fun fetchText(url: String, timeoutMs: Int, limitBytes: Int = 1_048_576): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+            conn.setRequestProperty("Accept-Encoding", "identity")
+            conn.setRequestProperty("Accept", "application/json, text/plain, */*")
+            conn.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9")
+            val code = conn.responseCode
+            if (code !in 200..299) throw IOException("HTTP $code for $url")
+            val bytes = conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (total < limitBytes) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    val take = min(n, limitBytes - total)
+                    out.write(buf, 0, take)
+                    total += take
+                }
+                out.toByteArray()
+            }
+            return String(bytes, Charsets.UTF_8)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun scanChartUrl(code: String, startCompact: String, endCompact: String): String =
+        "https://m.stock.naver.com/front-api/external/chart/domestic/info?symbol=$code&requestType=1&startTime=$startCompact&endTime=$endCompact&timeframe=day"
+
+    // 응답은 파이썬 리터럴 형태([['20261229', 시, 고, 저, 종, 거래량, ...], ...]) → 날짜+숫자 6개 행만 정규식으로 안전 파싱
+    private val chartRowRegex = Regex(
+        "\\[\\s*[\"']?(\\d{8})[\"']?\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)"
+    )
+
+    private fun parseChartRows(txt: String): List<DayBar> {
+        val rows = ArrayList<DayBar>()
+        for (m in chartRowRegex.findAll(txt)) {
+            val g = m.groupValues
+            val c = g[5].toLongOrNull() ?: continue
+            if (c == 0L) continue
+            val o = g[2].toLongOrNull() ?: 0L
+            val h = g[3].toLongOrNull() ?: 0L
+            val l = g[4].toLongOrNull() ?: 0L
+            val v = g[6].toLongOrNull() ?: 0L
+            rows.add(DayBar(g[1], o, h, l, c, v))
+        }
+        return rows
+    }
+
+    private fun ema(series: DoubleArray, period: Int): Double {
+        val k = 2.0 / (period + 1)
+        var value = series[0]
+        for (i in 1 until series.size) {
+            value = series[i] * k + value * (1 - k)
+        }
+        return value
+    }
+
+    // check.sh 의 calc_rsi_series(Wilder RSI 14)와 동일
+    private fun calcRsiSeries(closes: DoubleArray, period: Int = 14): DoubleArray {
+        val n = closes.size
+        if (n <= period) return DoubleArray(0)
+        val gains = DoubleArray(n - 1) { max(closes[it + 1] - closes[it], 0.0) }
+        val losses = DoubleArray(n - 1) { max(closes[it] - closes[it + 1], 0.0) }
+        var avgG = gains.copyOfRange(0, period).sum() / period
+        var avgL = losses.copyOfRange(0, period).sum() / period
+        val out = ArrayList<Double>(n - 1 - period)
+        for (i in period until gains.size) {
+            avgG = (avgG * (period - 1) + gains[i]) / period
+            avgL = (avgL * (period - 1) + losses[i]) / period
+            out.add(if (avgL == 0.0) 100.0 else 100.0 - 100.0 / (1.0 + avgG / avgL))
+        }
+        return out.toDoubleArray()
+    }
+
+    private fun postScanProgress(done: Int, total: Int, startedAt: Long, phase: String) {
+        val elapsed = round1((System.currentTimeMillis() - startedAt) / 1000.0)
+        val obj = JSONObject().apply {
+            put("done", done)
+            put("total", total)
+            put("elapsed", elapsed)
+            put("phase", phase)
+        }
+        val quoted = JSONObject.quote(obj.toString())
+        runOnUiThread {
+            if (!isDestroyed && ::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.onScanProgress && window.onScanProgress($quoted);",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun startConditionScan() {
+        if (!scanning.compareAndSet(false, true)) return
+        executor.execute {
+            val startedAt = System.currentTimeMillis()
+            val payload = try {
+                buildConditionScan(startedAt)
+            } catch (e: Exception) {
+                JSONObject().apply {
+                    put("error", e.message ?: e.javaClass.simpleName)
+                    put("results", JSONObject())
+                }
+            }
+            scanning.set(false)
+            val quoted = JSONObject.quote(payload.toString())
+            runOnUiThread {
+                if (!isDestroyed && ::webView.isInitialized) {
+                    webView.evaluateJavascript(
+                        "window.onScanData && window.onScanData($quoted);",
+                        null
+                    )
+                }
+            }
+        }
+    }
+
+    private fun scanOneStock(
+        cand: ScanCandidate,
+        startCompact: String,
+        endCompact: String,
+        lastTraded: String
+    ): List<ScanHit> {
+        val txt = fetchText(scanChartUrl(cand.code, startCompact, endCompact), 8000, 1_048_576)
+        val rows = parseChartRows(txt)
+        val n = rows.size
+        if (n < 62 || rows[n - 1].date != lastTraded) return emptyList()
+
+        val d0 = rows[n - 1]
+        val d1 = rows[n - 2]
+        val o0 = d0.o
+        val h0 = d0.h
+        val l0 = d0.l
+        val c0 = d0.c
+        val v0 = d0.v
+        val c1 = d1.c
+        val v1 = d1.v
+        val closes = DoubleArray(n) { rows[it].c.toDouble() }
+        val vols = DoubleArray(n) { rows[it].v.toDouble() }
+        val matched = ArrayList<ScanHit>()
+
+        val val0 = c0.toDouble() * v0.toDouble()
+        val val1 = c1.toDouble() * v1.toDouble()
+        var sumVal5 = 0.0
+        for (i in n - 6 until n - 1) sumVal5 += rows[i].c.toDouble() * rows[i].v.toDouble()
+        val avg5Val = sumVal5 / 5.0
+        var hi20 = Long.MIN_VALUE
+        for (i in n - 20 until n) if (rows[i].h > hi20) hi20 = rows[i].h
+        val ma5b = closes.copyOfRange(n - 5, n).sum() / 5.0
+        val disp5b = if (ma5b > 0) (c0.toDouble() / ma5b) * 100.0 else 999.0
+
+        fun addHit(formula: String) {
+            matched.add(
+                ScanHit(
+                    formula = formula,
+                    code = cand.code,
+                    name = cand.name,
+                    cp = c0,
+                    op = o0,
+                    hi = h0,
+                    lo = l0,
+                    prev = c1,
+                    rate = round2(cand.rate),
+                    tvEok = Math.round(val0 / 100_000_000.0)
+                )
+            )
+        }
+
+        // 1. 세력_돌파 (5일선 이격도 107% 이하)
+        if (cand.mcap >= 2000 && cand.rate >= 5.0 && cand.rate <= 15.0 &&
+            val0 >= 5_000_000_000.0 && val0 <= 100_000_000_000.0 &&
+            val1 <= 3_000_000_000.0 && v1 <= 500_000 &&
+            avg5Val <= 100_000_000_000.0 && h0 >= hi20 && disp5b <= 107.0
+        ) {
+            addHit("세력_돌파")
+        }
+
+        // 2. 정배열_이격 (시총 1,000억~2조 · 대금 50억 · 양봉 · 5·20선 모두 60일선 돌파 당일 · 5·20 이격 105~112% · RSI 50~65)
+        val ma5 = closes.copyOfRange(n - 5, n).sum() / 5.0
+        val ma20 = closes.copyOfRange(n - 20, n).sum() / 20.0
+        val ma60 = closes.copyOfRange(n - 60, n).sum() / 60.0
+        val prevMa5 = closes.copyOfRange(n - 6, n - 1).sum() / 5.0
+        val prevMa20 = closes.copyOfRange(n - 21, n - 1).sum() / 20.0
+        val prevMa60 = closes.copyOfRange(n - 61, n - 1).sum() / 60.0
+        if (cand.mcap >= 1000 && cand.mcap <= 20000 && val0 >= 5_000_000_000.0 && n >= 65 && c0 > o0) {
+            val freshCross60 = (ma5 > ma60 && ma20 > ma60) && (prevMa5 <= prevMa60 || prevMa20 <= prevMa60)
+            if (freshCross60) {
+                val disp520 = (ma5 / ma20) * 100.0
+                if (disp520 >= 105.0 && disp520 <= 112.0) {
+                    val rsis = calcRsiSeries(closes, 14)
+                    if (rsis.isNotEmpty() && rsis.last() >= 50.0 && rsis.last() <= 65.0) {
+                        addHit("정배열_이격")
+                    }
+                }
+            }
+        }
+
+        // 3. 초강세업글_돌파 (300일 지수 볼린저 상한선 & 엔벨로프(30,10) 상한선 동시 돌파 · 5일 평균거래량 50만주 · 거래대금 5억 · 5>224선)
+        if (n >= 301 && val0 >= 500_000_000.0 && (vols.copyOfRange(n - 5, n).sum() / 5.0) >= 500_000.0) {
+            val ma5u = closes.copyOfRange(n - 5, n).sum() / 5.0
+            val ma224u = closes.copyOfRange(n - 224, n).sum() / 224.0
+            if (ma5u > ma224u) {
+                val ma30u = closes.copyOfRange(n - 30, n).sum() / 30.0
+                val env30Upper = ma30u * 1.10
+                val c300 = closes.copyOfRange(n - 300, n)
+                val ema300 = ema(c300, 300)
+                val mean300 = c300.sum() / 300.0
+                var sq = 0.0
+                for (x in c300) sq += (x - mean300) * (x - mean300)
+                val std300 = sqrt(sq / 300.0)
+                val bb300Upper = ema300 + 2.0 * std300
+
+                // 전일(c1) 기준 상한선: 어제는 둘 중 하나라도 아래였다가 오늘(c0) 둘 다 돌파한 종목만 포착
+                val prevCloses = closes.copyOfRange(0, n - 1)
+                val pn = prevCloses.size
+                val env30UpperPrev = (prevCloses.copyOfRange(pn - 30, pn).sum() / 30.0) * 1.10
+                val pc300 = prevCloses.copyOfRange(pn - 300, pn)
+                val ema300Prev = ema(pc300, 300)
+                val mean300Prev = pc300.sum() / 300.0
+                var sqPrev = 0.0
+                for (x in pc300) sqPrev += (x - mean300Prev) * (x - mean300Prev)
+                val std300Prev = sqrt(sqPrev / 300.0)
+                val bb300UpperPrev = ema300Prev + 2.0 * std300Prev
+
+                if ((c0.toDouble() > env30Upper && c0.toDouble() > bb300Upper) &&
+                    (c1.toDouble() <= env30UpperPrev || c1.toDouble() <= bb300UpperPrev)
+                ) {
+                    addHit("초강세업글_돌파")
+                }
+            }
+        }
+
+        return matched
+    }
+
+    private fun buildConditionScan(startedAt: Long): JSONObject {
+        val dayFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = kst }
+        val cal = Calendar.getInstance(kst)
+        val todayCompact = dayFmt.format(cal.time)
+        val startCal = cal.clone() as Calendar
+        startCal.add(Calendar.DAY_OF_YEAR, -520)
+        val startCompact = dayFmt.format(startCal.time)
+
+        postScanProgress(0, 0, startedAt, "collect")
+
+        // 0) 기준 거래일 = 삼성전자(005930) 마지막 일봉 날짜 (주말·휴일·장 마감 후에도 정상 스캔)
+        val samRows = parseChartRows(fetchText(scanChartUrl("005930", startCompact, todayCompact), 8000))
+        val lastTraded = samRows.lastOrNull()?.date?.takeIf { it.length == 8 } ?: todayCompact
+        val lastTradedIso = "${lastTraded.substring(0, 4)}-${lastTraded.substring(4, 6)}-${lastTraded.substring(6, 8)}"
+        val lastTradedLabel = "${lastTraded.substring(4, 6)}/${lastTraded.substring(6, 8)} 종가 기준"
+
+        // 1) 후보 풀: check.sh와 동일 — KOSPI·KOSDAQ × page 1..11 × pageSize 50, rate >= 1.0%, 우·스팩·리츠·ETF 제외
+        val pageUrls = ArrayList<String>()
+        for (market in listOf("KOSPI", "KOSDAQ")) {
+            for (page in 1..11) {
+                pageUrls.add("https://m.stock.naver.com/api/stocks/marketValue/$market?page=$page&pageSize=50")
+            }
+        }
+        val pageFutures = pageUrls.map { u ->
+            scanExecutor.submit(Callable {
+                try {
+                    fetchJson(u, 8000)
+                } catch (_: Exception) {
+                    null
+                }
+            })
+        }
+        val cands = ArrayList<ScanCandidate>()
+        val seenCodes = HashSet<String>()
+        var okPages = 0
+        for (f in pageFutures) {
+            val data = try {
+                f.get(30, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            okPages++
+            val arr = data.optJSONArray("stocks") ?: continue
+            for (i in 0 until arr.length()) {
+                val s = arr.optJSONObject(i) ?: continue
+                val code = optStr(s, "itemCode")
+                val name = optStr(s, "stockName")
+                if (code.isEmpty() || code in seenCodes) continue
+                if (name.endsWith("우") || name.endsWith("우B") ||
+                    SCAN_EXCLUDE_KEYWORDS.any { it in name }
+                ) continue
+                val rate = parseDouble(s.opt("fluctuationsRatio"))
+                val closeP = parseLong(s.opt("closePrice"))
+                val mcap = parseLong(s.opt("marketValue"))
+                if (rate >= 1.0) {
+                    seenCodes.add(code)
+                    cands.add(ScanCandidate(code, name, closeP, rate, mcap))
+                }
+            }
+        }
+        if (okPages == 0) throw IOException("후보 종목 목록을 불러오지 못했어")
+
+        val total = cands.size
+        postScanProgress(0, total, startedAt, "scan")
+
+        // 2) 후보 전 종목 일봉 병렬 스캔 (12스레드) + 16종목마다 진행률 전송
+        val done = AtomicInteger(0)
+        val futures = cands.map { c ->
+            scanExecutor.submit(Callable {
+                val hits = try {
+                    scanOneStock(c, startCompact, todayCompact, lastTraded)
+                } catch (_: Exception) {
+                    emptyList<ScanHit>()
+                }
+                val d = done.incrementAndGet()
+                if (d % 16 == 0 || d == total) postScanProgress(d, total, startedAt, "scan")
+                hits
+            })
+        }
+        val allHits = ArrayList<ScanHit>()
+        for (f in futures) {
+            try {
+                allHits.addAll(f.get(60, TimeUnit.SECONDS))
+            } catch (_: Exception) {
+            }
+        }
+
+        // 3) 돌파 이력 저장/조회 (SharedPreferences) — check.sh의 breakout_history와 동일한 의미
+        val prefs = getSharedPreferences("scan_prefs", MODE_PRIVATE)
+        val hist = try {
+            JSONObject(prefs.getString("breakout_history", "{}") ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        var histDirty = false
+        for (h in allHits) {
+            if (h.formula == "세력_돌파" || h.formula == "초강세업글_돌파") {
+                val ent = hist.optJSONObject(h.code) ?: JSONObject().apply {
+                    put("name", h.name)
+                    put("formulas", JSONArray())
+                    put("last_date", lastTradedIso)
+                }
+                ent.put("name", h.name)
+                val oldArr = ent.optJSONArray("formulas") ?: JSONArray()
+                val list = ArrayList<String>()
+                for (i in 0 until oldArr.length()) {
+                    val f = oldArr.optString(i)
+                    if (f.isNotEmpty()) list.add(f)
+                }
+                if (h.formula !in list) list.add(h.formula)
+                ent.put("formulas", JSONArray(list))
+                ent.put("last_date", lastTradedIso)
+                hist.put(h.code, ent)
+                histDirty = true
+            }
+        }
+        if (histDirty) prefs.edit().putString("breakout_history", hist.toString()).apply()
+
+        // 4) 정배열_이격: 이력에 있으면 prevHit=true (앱에서는 전체를 보여 주고 '재포착' 뱃지로 강조)
+        for (h in allHits) {
+            if (h.formula == "정배열_이격") {
+                val ent = hist.optJSONObject(h.code)
+                if (ent != null) {
+                    val fs = ent.optJSONArray("formulas")
+                    val list = ArrayList<String>()
+                    if (fs != null) for (i in 0 until fs.length()) {
+                        val f = fs.optString(i)
+                        if (f.isNotEmpty()) list.add(f)
+                    }
+                    h.prevHit = true
+                    h.prevBreakout = "${list.joinToString(", ")} (${ent.optString("last_date")})"
+                }
+            }
+        }
+
+        // 5) 결과 JSON — 섹션별 정렬(정배열_이격은 재포착 우선, 그다음 등락률·거래대금 순)
+        val formulas = listOf("세력_돌파", "초강세업글_돌파", "정배열_이격")
+        val resultsJson = JSONObject()
+        for (formula in formulas) {
+            val list = allHits.filter { it.formula == formula }.sortedWith(
+                compareByDescending<ScanHit> { if (formula == "정배열_이격") it.prevHit else false }
+                    .thenByDescending { it.rate }
+                    .thenByDescending { it.tvEok }
+            )
+            val arr = JSONArray()
+            for (h in list) arr.put(h.toJson())
+            resultsJson.put(formula, arr)
+        }
+
+        // 주도주 탭 뱃지용: 종목코드 → 포착 조건식 목록
+        val hitMap = HashMap<String, ArrayList<String>>()
+        for (h in allHits) {
+            val l = hitMap.getOrPut(h.code) { ArrayList() }
+            if (h.formula !in l) l.add(h.formula)
+        }
+        val hitMapJson = JSONObject()
+        for ((code, l) in hitMap) hitMapJson.put(code, JSONArray(l))
+
+        val elapsedSec = round1((System.currentTimeMillis() - startedAt) / 1000.0)
+        val scannedAt = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = kst }.format(Date())
+
+        return JSONObject().apply {
+            put("lastTradedDate", lastTradedIso)
+            put("lastTradedLabel", lastTradedLabel)
+            put("candidateCount", total)
+            put("elapsedSec", elapsedSec)
+            put("scannedAt", scannedAt)
+            put("results", resultsJson)
+            put("hitMap", hitMapJson)
+        }
+    }
+
     companion object {
+        private val SCAN_EXCLUDE_KEYWORDS = listOf(
+            "스팩", "리츠", "KODEX", "TIGER", "ACE", "SOL", "RISE", "PLUS", "HANARO", "ETF", "ETN"
+        )
         private val EXCLUDE_INDIVIDUAL_KEYWORDS = listOf(
             "ETF", "ETN", "KODEX", "TIGER", "RISE", "ACE", "SOL", "PLUS",
             "KBSTAR", "ARIRANG", "HANARO", "KIWOOM", "스팩", "레버리지", "인버스", "선물", "TR"

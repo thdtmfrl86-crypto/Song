@@ -628,10 +628,153 @@
     color: var(--surface);
     border-color: var(--text);
   }
+
+  /* ---------------- v1.3 탭 · 조건검색 ---------------- */
+  .tabbar {
+    display: flex;
+    gap: 4px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 4px;
+    box-shadow: var(--shadow);
+    margin-bottom: 8px;
+  }
+  .tab-btn {
+    flex: 1 1 0;
+    height: 36px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .tab-btn.active {
+    background: var(--teal-head);
+    color: var(--teal-text);
+    box-shadow: inset 0 0 0 1px var(--teal-border);
+  }
+  #viewLeading[hidden], #viewScan[hidden] { display: none; }
+
+  .scan-bar {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px;
+    box-shadow: var(--shadow);
+    margin-bottom: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .scan-row1 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  .btn-scan {
+    height: 40px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--teal-border);
+    background: var(--teal-head);
+    color: var(--teal-text);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: transform 0.1s ease, opacity 0.15s ease;
+  }
+  .btn-scan:active { transform: scale(0.97); opacity: 0.85; }
+  .btn-scan.running { opacity: 0.55; pointer-events: none; }
+  .scan-meta {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .scan-progress {
+    height: 7px;
+    border-radius: 4px;
+    background: var(--surface-sub);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .scan-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--teal-strong);
+    transition: width 0.2s ease;
+  }
+  .scan-status {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .scan-list {
+    display: grid;
+    gap: 10px;
+    align-items: start;
+  }
+  .scan-card .card-desc {
+    white-space: normal;
+    line-height: 1.35;
+  }
+  .scan-empty {
+    padding: 14px 12px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .cnt-pill {
+    flex-shrink: 0;
+    font-size: var(--theme-pill-fs);
+    font-weight: 800;
+    line-height: 1.25;
+    padding: 2px 6px;
+    border-radius: 7px;
+    white-space: nowrap;
+    color: var(--teal-text);
+    background: var(--surface);
+    border: 1px solid var(--teal-border);
+    font-variant-numeric: tabular-nums;
+  }
+  .cnt-pill.zero { color: var(--muted); border-color: var(--line-strong); }
+  .badge {
+    flex-shrink: 0;
+    font-size: 9.5px;
+    font-weight: 800;
+    line-height: 1.2;
+    padding: 1px 4px;
+    border-radius: 4px;
+    white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .badge.again { background: var(--up-bg); color: var(--up); border-color: var(--up); }
+  .badge.b-breakout { background: var(--teal-head); color: var(--teal-text); border-color: var(--teal-border); }
+  .badge.b-strong { background: var(--ind-head); color: var(--ind-text); border-color: var(--ind-border); }
+  .badge.b-align { background: var(--down-bg); color: var(--down); border-color: var(--down); }
 </style>
 </head>
 <body>
   <div class="wrap">
+    <nav class="tabbar" role="tablist" aria-label="화면 전환">
+      <button type="button" class="tab-btn active" data-tab="leading" role="tab" aria-selected="true">주도주</button>
+      <button type="button" class="tab-btn" data-tab="scan" role="tab" aria-selected="false">조건검색</button>
+    </nav>
+    <div id="viewLeading">
     <header class="topbar">
       <div class="top-row">
         <div class="title-group">
@@ -664,6 +807,22 @@
       <div class="empty">실시간 강세 테마 불러오는 중…</div>
     </main>
     <div class="hint">중앙 세로선 = 전일종가 · 가로 -30% ~ +30% · 노란 줄 ↑ = 상한가 · 종목을 누르면 상세</div>
+    </div>
+
+    <div id="viewScan" hidden>
+      <section class="scan-bar">
+        <div class="scan-row1">
+          <button class="btn-scan" id="scanBtn" type="button">🔍 전체 스캔 시작</button>
+          <span class="scan-meta" id="scanMeta">기준일 -</span>
+        </div>
+        <div class="scan-progress"><div class="scan-progress-fill" id="scanFill"></div></div>
+        <div class="scan-status" id="scanStatus">‘전체 스캔 시작’을 누르면 3개 조건식으로 전체 후보를 스캔해.</div>
+      </section>
+      <main class="scan-list" id="scanSections">
+        <div class="empty">아직 스캔 결과가 없어. 위 ‘전체 스캔 시작’을 눌러 줘!</div>
+      </main>
+      <div class="hint">세력_돌파 · 초강세업글_돌파 · 정배열_이격 · 종목을 누르면 상세</div>
+    </div>
   </div>
 
   <div class="backdrop" id="backdrop" role="dialog" aria-modal="true">
@@ -684,6 +843,7 @@
 (function() {
   const LS_COLS = "leadingboard.cols";
   const LS_AUTO = "leadingboard.auto";
+  const LS_TAB = "leadingboard.tab";
   const AUTO_MS = 30000;
 
   const fmt = (n) => Number(n || 0).toLocaleString("ko-KR");
@@ -729,6 +889,100 @@
   let isLoading = false;
   let autoOn = true;
   let autoTimer = null;
+
+  // ----- v1.3 조건검색 상태 -----
+  let scanHitMap = {};
+  let scanRunning = false;
+  let scanTimeout = null;
+  let activeTab = "leading";
+
+  const FORMULA_BADGE = {
+    "세력_돌파": ["돌파", "b-breakout"],
+    "초강세업글_돌파": ["초강세", "b-strong"],
+    "정배열_이격": ["정배열", "b-align"],
+  };
+  const SCAN_SECTIONS = [
+    { key: "세력_돌파", desc: "시총 2,000억↑ · 등락 5~15% · 대금 50~1,000억 · 고가=20일 최고 · 5일선 이격 ≤107%" },
+    { key: "초강세업글_돌파", desc: "300일 EMA+2σ & 엔벨로프(30,10) 동시 돌파 · 5일선>224일선 · 5일 거래량 50만주↑" },
+    { key: "정배열_이격", desc: "5·20일선 60일선 돌파 · 이격 105~112% · RSI 50~65 · 양봉 · 대금 50억↑" },
+  ];
+
+  function formulaBadge(f) {
+    const d = FORMULA_BADGE[f];
+    if (!d) return null;
+    const el = document.createElement("span");
+    el.className = "badge " + d[1];
+    el.textContent = d[0];
+    return el;
+  }
+  function escHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  // v1.2 주도주 행과 v1.3 조건검색 행이 함께 쓰는 종목 행 묶음
+  function buildStockRow(s, themeName, opts) {
+    opts = opts || {};
+    const rate = Number(s.rate || 0);
+    const scls = rate >= 0 ? "up" : "down";
+    const isLimit = rate >= 29.5;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "stock-row" + (isLimit ? " limit-up" : "");
+
+    const top = document.createElement("div");
+    top.className = "s-top";
+    const nameWrap = document.createElement("span");
+    nameWrap.className = "s-name";
+    const nm = document.createElement("span");
+    nm.className = "nm";
+    nm.textContent = s.name || "";
+    nameWrap.appendChild(nm);
+    if (opts.showPrevHit && s.prevHit) {
+      const again = document.createElement("span");
+      again.className = "badge again";
+      again.textContent = "재포착";
+      nameWrap.appendChild(again);
+    }
+    if (!opts.scan) {
+      const hits = scanHitMap[s.code];
+      if (Array.isArray(hits)) {
+        hits.forEach((f) => {
+          const b = formulaBadge(f);
+          if (b) nameWrap.appendChild(b);
+        });
+      }
+    }
+    if (s.session === "NXT") {
+      const tag = document.createElement("span");
+      tag.className = "nxt-tag";
+      tag.textContent = "NXT";
+      nameWrap.appendChild(tag);
+    }
+    const rateEl = document.createElement("span");
+    rateEl.className = `s-rate ${scls}`;
+    rateEl.textContent = (isLimit ? "↑" : "") + fmtPct(rate);
+    top.append(nameWrap, rateEl);
+
+    const mid = document.createElement("div");
+    mid.className = "s-mid";
+    const priceEl = document.createElement("span");
+    priceEl.className = "s-price";
+    priceEl.textContent = `${fmt(s.cp)}원`;
+    const tvEl = document.createElement("span");
+    tvEl.className = "s-tv";
+    tvEl.textContent = s.tv_eok > 0 ? `${fmt(s.tv_eok)}억` : "-";
+    mid.append(priceEl, tvEl);
+
+    const bar = document.createElement("div");
+    bar.className = "s-bar";
+    bar.innerHTML = candleSVG(s);
+
+    btn.append(top, mid, bar);
+    btn.addEventListener("click", () => openSheet(s, themeName));
+    return btn;
+  }
 
   function render(data) {
     if (!data || !Array.isArray(data.themes) || data.themes.length === 0) {
@@ -794,54 +1048,148 @@
       card.appendChild(desc);
 
       stocks.forEach((s) => {
-        const rate = Number(s.rate || 0);
-        const scls = rate >= 0 ? "up" : "down";
-        const isLimit = rate >= 29.5;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "stock-row" + (isLimit ? " limit-up" : "");
-
-        const top = document.createElement("div");
-        top.className = "s-top";
-        const nameWrap = document.createElement("span");
-        nameWrap.className = "s-name";
-        const nm = document.createElement("span");
-        nm.className = "nm";
-        nm.textContent = s.name || "";
-        nameWrap.appendChild(nm);
-        if (s.session === "NXT") {
-          const tag = document.createElement("span");
-          tag.className = "nxt-tag";
-          tag.textContent = "NXT";
-          nameWrap.appendChild(tag);
-        }
-        const rateEl = document.createElement("span");
-        rateEl.className = `s-rate ${scls}`;
-        rateEl.textContent = (isLimit ? "↑" : "") + fmtPct(rate);
-        top.append(nameWrap, rateEl);
-
-        const mid = document.createElement("div");
-        mid.className = "s-mid";
-        const priceEl = document.createElement("span");
-        priceEl.className = "s-price";
-        priceEl.textContent = `${fmt(s.cp)}원`;
-        const tvEl = document.createElement("span");
-        tvEl.className = "s-tv";
-        tvEl.textContent = s.tv_eok > 0 ? `${fmt(s.tv_eok)}억` : "-";
-        mid.append(priceEl, tvEl);
-
-        const bar = document.createElement("div");
-        bar.className = "s-bar";
-        bar.innerHTML = candleSVG(s);
-
-        btn.append(top, mid, bar);
-        btn.addEventListener("click", () => openSheet(s, th.name));
-        card.appendChild(btn);
+        card.appendChild(buildStockRow(s, th.name, {}));
       });
 
       grid.appendChild(card);
     });
   }
+
+  // ----- v1.3 조건검색 탭 -----
+  function setScanStatus(text) {
+    document.getElementById("scanStatus").textContent = text;
+  }
+
+  function renderScan(data) {
+    scanHitMap = (data && data.hitMap && typeof data.hitMap === "object") ? data.hitMap : {};
+    document.getElementById("scanMeta").textContent =
+      `${data.lastTradedLabel || "-"} · 후보 ${fmt(data.candidateCount)} · ${Number(data.elapsedSec || 0).toFixed(1)}초`;
+
+    const wrap = document.getElementById("scanSections");
+    wrap.innerHTML = "";
+    const results = (data && data.results) || {};
+    SCAN_SECTIONS.forEach((def) => {
+      const list = Array.isArray(results[def.key]) ? results[def.key] : [];
+      const card = document.createElement("section");
+      card.className = "card scan-card";
+
+      const head = document.createElement("div");
+      head.className = "card-head";
+      const nameEl = document.createElement("span");
+      nameEl.className = "theme-name";
+      nameEl.textContent = def.key;
+      const pill = document.createElement("span");
+      pill.className = "cnt-pill" + (list.length === 0 ? " zero" : "");
+      pill.textContent = `${list.length}건`;
+      head.append(nameEl, pill);
+      card.appendChild(head);
+
+      const desc = document.createElement("div");
+      desc.className = "card-desc";
+      desc.textContent = def.desc;
+      card.appendChild(desc);
+
+      if (list.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "scan-empty";
+        empty.textContent = "포착 종목 없음";
+        card.appendChild(empty);
+      } else {
+        list.forEach((s) => {
+          card.appendChild(buildStockRow(s, def.key, {
+            scan: true,
+            showPrevHit: def.key === "정배열_이격",
+          }));
+        });
+      }
+      wrap.appendChild(card);
+    });
+
+    // 마지막 스캔 포착 종목은 주도주 탭 카드에도 돌파/초강세/정배열 뱃지로 반영
+    try { renderGrid(); } catch (_) {}
+  }
+
+  function setTab(tab) {
+    activeTab = tab === "scan" ? "scan" : "leading";
+    document.getElementById("viewLeading").hidden = activeTab !== "leading";
+    document.getElementById("viewScan").hidden = activeTab !== "scan";
+    document.querySelectorAll(".tab-btn").forEach((b) => {
+      const on = b.getAttribute("data-tab") === activeTab;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    try { localStorage.setItem(LS_TAB, activeTab); } catch (_) {}
+  }
+
+  function finishScanRunning() {
+    scanRunning = false;
+    const btn = document.getElementById("scanBtn");
+    btn.classList.remove("running");
+    btn.textContent = "🔍 전체 스캔 시작";
+    if (scanTimeout) { clearTimeout(scanTimeout); scanTimeout = null; }
+  }
+
+  function startScan() {
+    if (scanRunning) return;
+    if (!(window.AndroidBridge && typeof window.AndroidBridge.runConditionScan === "function")) {
+      setScanStatus("조건검색 스캔은 앱에서 실행돼.");
+      return;
+    }
+    scanRunning = true;
+    const btn = document.getElementById("scanBtn");
+    btn.classList.add("running");
+    btn.textContent = "스캔 중…";
+    document.getElementById("scanFill").style.width = "0%";
+    setScanStatus("후보 종목 불러오는 중… (0.0초)");
+    if (scanTimeout) clearTimeout(scanTimeout);
+    scanTimeout = setTimeout(() => {
+      if (scanRunning) {
+        finishScanRunning();
+        setScanStatus("스캔 응답이 없어서 멈췄어. 다시 시도해 줘.");
+      }
+    }, 180000);
+    try {
+      window.AndroidBridge.runConditionScan();
+    } catch (_) {
+      finishScanRunning();
+      setScanStatus("스캔을 시작하지 못했어.");
+    }
+  }
+
+  // Called from MainActivity via webView.evaluateJavascript("window.onScanProgress(...)")
+  window.onScanProgress = function(payload) {
+    let p;
+    try { p = typeof payload === "string" ? JSON.parse(payload) : payload; } catch (_) { return; }
+    if (!p) return;
+    const elapsed = Number(p.elapsed || 0).toFixed(1);
+    if (p.phase === "collect") {
+      setScanStatus(`후보 종목 불러오는 중… (${elapsed}초)`);
+      return;
+    }
+    const total = Number(p.total || 0);
+    const done = Number(p.done || 0);
+    if (total > 0) {
+      const pct = Math.max(0, Math.min(100, (done / total) * 100));
+      document.getElementById("scanFill").style.width = pct.toFixed(1) + "%";
+      setScanStatus(`후보 ${fmt(total)}개 중 ${fmt(done)}개 스캔… (${elapsed}초)`);
+    } else {
+      setScanStatus(`후보 ${fmt(total)}개 스캔 준비 중… (${elapsed}초)`);
+    }
+  };
+
+  // Called from MainActivity via webView.evaluateJavascript("window.onScanData(...)")
+  window.onScanData = function(payload) {
+    finishScanRunning();
+    let data = null;
+    try { data = typeof payload === "string" ? JSON.parse(payload) : payload; } catch (_) { data = null; }
+    if (!data || data.error) {
+      setScanStatus("스캔 실패: " + ((data && data.error) || "알 수 없는 오류"));
+      return;
+    }
+    document.getElementById("scanFill").style.width = "100%";
+    setScanStatus(`스캔 완료 · 후보 ${fmt(data.candidateCount)}개 · ${Number(data.elapsedSec || 0).toFixed(1)}초 · ${data.lastTradedLabel || ""} · ${data.scannedAt || ""}`);
+    renderScan(data);
+  };
 
   function openSheet(s, themeName) {
     const isLimit = Number(s.rate || 0) >= 29.5;
@@ -856,7 +1204,10 @@
       <div class="kv"><div class="kv-k">시가</div><div class="kv-v">${fmt(s.op)}원</div></div>
       <div class="kv"><div class="kv-k">전일종가</div><div class="kv-v">${fmt(s.prev)}원</div></div>
       <div class="kv"><div class="kv-k">고가</div><div class="kv-v" style="color:var(--up)">${fmt(s.hi)}원</div></div>
-      <div class="kv"><div class="kv-k">저가</div><div class="kv-v" style="color:var(--down)">${fmt(s.lo)}원</div></div>`;
+      <div class="kv"><div class="kv-k">저가</div><div class="kv-v" style="color:var(--down)">${fmt(s.lo)}원</div></div>` +
+      (s.prevHit
+        ? `<div class="kv" style="grid-column:1/-1"><div class="kv-k">재포착 · 이전 돌파 이력</div><div class="kv-v" style="font-size:12px">${escHtml(s.prevBreakout || "이력 있음")}</div></div>`
+        : "");
     document.getElementById("shNaver").href = `https://m.stock.naver.com/domestic/stock/${encodeURIComponent(s.code)}/total`;
     document.getElementById("backdrop").classList.add("open");
   }
@@ -1000,6 +1351,15 @@
 
   scheduleAuto();
   refresh();
+
+  // ----- v1.3 조건검색 탭 이벤트 -----
+  document.getElementById("scanBtn").addEventListener("click", startScan);
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.addEventListener("click", () => setTab(b.getAttribute("data-tab")));
+  });
+  let savedTab = "leading";
+  try { savedTab = localStorage.getItem(LS_TAB) === "scan" ? "scan" : "leading"; } catch (_) {}
+  setTab(savedTab);
 })();
 </script>
 </body>
