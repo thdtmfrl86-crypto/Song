@@ -1,11 +1,19 @@
 package com.seulgi.leadingboard
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -13,6 +21,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.WindowCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,6 +68,28 @@ class MainActivity : AppCompatActivity() {
 
     private val kst: TimeZone = TimeZone.getTimeZone("Asia/Seoul")
 
+    @Volatile
+    private var autoScanEnabled = true
+    @Volatile
+    private var lastScanDoneMs = 0L
+    private var initialAutoScanStarted = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // 앱이 백그라운드(화면 꺼짐·다른 앱)일 땐 JS 타이머가 멈출 수 있어
+    // 15초마다 자동검색 ON · 장중 여부 · 경과 시간을 확인해 필요하면 자동 스캔한다.
+    private val autoScanLoop = object : Runnable {
+        override fun run() {
+            try {
+                if (pageLoaded && autoScanEnabled && isAutoScanWindow()) {
+                    startConditionScan(auto = true, force = false)
+                }
+            } catch (_: Exception) {
+            } finally {
+                mainHandler.postDelayed(this, AUTO_SCAN_TICK_MS)
+            }
+        }
+    }
+
     private inner class Bridge {
         @JavascriptInterface
         fun requestLive() {
@@ -64,14 +97,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun runConditionScan() {
-            startConditionScan()
+        fun runConditionScan(): Boolean = startConditionScan(auto = false, force = true)
+
+        @JavascriptInterface
+        fun runAutoConditionScan(): Boolean = startConditionScan(auto = true, force = false)
+
+        @JavascriptInterface
+        fun setAutoScan(on: Boolean) {
+            autoScanEnabled = on
+            getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).edit().putBoolean("scan_auto", on).apply()
+        }
+
+        @JavascriptInterface
+        fun setScanInterval(minutes: Int) {
+            val m = if (minutes == 1 || minutes == 3 || minutes == 5) minutes else 5
+            getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).edit().putInt("scan_interval_min", m).apply()
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val scanPrefs = getSharedPreferences(SCAN_PREFS, MODE_PRIVATE)
+        autoScanEnabled = scanPrefs.getBoolean("scan_auto", true)
+        lastScanDoneMs = scanPrefs.getLong("last_scan_done_at", 0L)
+        createNotificationChannel()
+        requestNotificationPermissionIfNeeded()
 
         val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -113,6 +165,13 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 pageLoaded = true
+                if (!initialAutoScanStarted) {
+                    initialAutoScanStarted = true
+                    // 앱을 열면 자동으로 1회 조건검색 스캔 (장외에도 화면을 채우도록 force)
+                    mainHandler.postDelayed({
+                        if (!isDestroyed) startConditionScan(auto = true, force = true)
+                    }, 400L)
+                }
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -128,16 +187,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
         webView.loadUrl("file:///android_asset/index.html")
+        mainHandler.postDelayed(autoScanLoop, AUTO_SCAN_TICK_MS)
     }
 
     override fun onResume() {
         super.onResume()
         if (pageLoaded && ::webView.isInitialized) {
             startSnapshot()
+            // 자동검색 ON + 장중 + 완료 후 설정 주기(1/3/5분) 이상 지났을 때만 재스캔
+            startConditionScan(auto = true, force = false)
         }
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         executor.shutdownNow()
         scanExecutor.shutdownNow()
         super.onDestroy()
@@ -729,6 +792,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         var prevHit: Boolean = false
         var prevBreakout: String = ""
+        var firstSeen: String = ""
 
         fun toJson(): JSONObject = JSONObject().apply {
             put("formula", formula)
@@ -744,6 +808,7 @@ class MainActivity : AppCompatActivity() {
             put("session", "KRX")
             put("prevHit", prevHit)
             put("prevBreakout", prevBreakout)
+            put("firstSeen", firstSeen)
         }
     }
 
@@ -849,8 +914,60 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startConditionScan() {
-        if (!scanning.compareAndSet(false, true)) return
+    private fun createNotificationChannel() {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "조건검색 포착 알림",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "자동검색에서 새 종목이 포착되면 알려 줘"
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 250, 150, 250)
+            enableLights(true)
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+        }
+        nm.createNotificationChannel(channel)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                REQ_POST_NOTIFICATIONS
+            )
+        }
+    }
+
+    // 자동 스캔은 평일 09:00~20:00 KST에만 (수동 ↻ 스캔은 언제나 실행)
+    private fun isAutoScanWindow(): Boolean {
+        val cal = Calendar.getInstance(kst)
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) return false
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        return hour in 9..19
+    }
+
+    // 1분 / 3분 / 5분 (기본 5분) — 5초 같은 짧은 주기로 544종목 일봉 전수 스캔을 돌리지 않는다
+    private fun scanIntervalMinutes(): Int {
+        val m = getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).getInt("scan_interval_min", 5)
+        return if (m == 1 || m == 3 || m == 5) m else 5
+    }
+
+    private fun startConditionScan(auto: Boolean, force: Boolean = false): Boolean {
+        val now = System.currentTimeMillis()
+        if (auto && !force) {
+            if (!autoScanEnabled) return false
+            if (!isAutoScanWindow()) return false
+            // 다음 주기는 '직전 스캔 완료 시점' 기준 — 완료 후 설정 주기가 지나야 시작해 중복·중첩을 막는다
+            val intervalMs = scanIntervalMinutes() * 60_000L
+            if (lastScanDoneMs > 0 && now - lastScanDoneMs < intervalMs - 5_000L) return false
+        }
+        if (!scanning.compareAndSet(false, true)) return false
         executor.execute {
             val startedAt = System.currentTimeMillis()
             val payload = try {
@@ -861,6 +978,12 @@ class MainActivity : AppCompatActivity() {
                     put("results", JSONObject())
                 }
             }
+            try {
+                handleScanAlerts(payload, auto)
+            } catch (_: Exception) {
+            }
+            lastScanDoneMs = System.currentTimeMillis()
+            getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).edit().putLong("last_scan_done_at", lastScanDoneMs).apply()
             scanning.set(false)
             val quoted = JSONObject.quote(payload.toString())
             runOnUiThread {
@@ -871,6 +994,87 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
+        }
+        return true
+    }
+
+    // 오늘 처음 포착된 (formula:code)는 alerted_today_{yyyy-MM-dd} 셋에 기록해
+    // 5분/1분마다 같은 종목이 다시 울리지 않게 한다. 새 포착은 auto 스캔(장중)에서만 알림 발송.
+    private fun handleScanAlerts(scanJson: JSONObject, auto: Boolean) {
+        if (scanJson.has("error")) return
+        val results = scanJson.optJSONObject("results") ?: return
+        val prefs = getSharedPreferences(SCAN_PREFS, MODE_PRIVATE)
+        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = kst }
+        val dayKey = "alerted_today_" + dayFmt.format(Date())
+        val alerted = HashSet(prefs.getStringSet(dayKey, emptySet()) ?: emptySet())
+        val newHits = ArrayList<JSONObject>()
+        val curKeys = HashSet<String>()
+
+        for (formula in SCAN_FORMULAS) {
+            val arr = results.optJSONArray(formula) ?: continue
+            for (i in 0 until arr.length()) {
+                val h = arr.optJSONObject(i) ?: continue
+                val code = h.optString("code")
+                if (code.isEmpty()) continue
+                val k = "$formula:$code"
+                curKeys.add(k)
+                if (k !in alerted) newHits.add(h)
+            }
+        }
+
+        if (curKeys.isNotEmpty() && !alerted.containsAll(curKeys)) {
+            val merged = HashSet(alerted)
+            merged.addAll(curKeys)
+            val ed = prefs.edit().putStringSet(dayKey, merged)
+            // 이전 날짜의 alerted_today_* 키 정리
+            for (k in prefs.all.keys) {
+                if (k.startsWith("alerted_today_") && k != dayKey) ed.remove(k)
+            }
+            ed.apply()
+        }
+
+        if (auto && newHits.isNotEmpty() && isAutoScanWindow()) {
+            sendScanNotification(newHits)
+        }
+    }
+
+    private fun sendScanNotification(hits: List<JSONObject>) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = NotificationManagerCompat.from(this)
+        if (!nm.areNotificationsEnabled()) return
+
+        val title = "조건검색 포착 (${hits.size}건)"
+        val lines = ArrayList<String>()
+        for (h in hits.take(4)) {
+            val rate = h.optDouble("rate", 0.0)
+            val rateStr = (if (rate > 0) "+" else "") + String.format(Locale.US, "%.1f", rate) + "%"
+            lines.add("${h.optString("formula")}: ${h.optString("name")} ($rateStr)")
+        }
+        if (hits.size > 4) lines.add("외 ${hits.size - 4}건")
+        val body = lines.joinToString("\n")
+
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            this, 0, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_scan)
+            .setContentTitle(title)
+            .setContentText(lines.firstOrNull() ?: "")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        try {
+            nm.notify(NOTIF_ID, notif)
+        } catch (_: SecurityException) {
         }
     }
 
@@ -1127,6 +1331,34 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // 4-1) 오늘 처음 포착된 시각(firstSeen) — first_seen_{yyyy-MM-dd} 맵에 "formula:code" -> "HH:mm"
+        //      이미 기록된 (formula:code)는 덮어쓰지 않고 그 시각을 그대로 유지한다.
+        val seenDayKey = "first_seen_" + SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = kst }.format(Date())
+        val firstSeenMap = try {
+            JSONObject(prefs.getString(seenDayKey, "{}") ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val nowHm = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = kst }.format(Date())
+        var firstSeenDirty = false
+        for (h in allHits) {
+            val key = "${h.formula}:${h.code}"
+            var seen = firstSeenMap.optString(key, "")
+            if (seen.isEmpty()) {
+                seen = nowHm
+                firstSeenMap.put(key, seen)
+                firstSeenDirty = true
+            }
+            h.firstSeen = seen
+        }
+        if (firstSeenDirty) {
+            val ed = prefs.edit().putString(seenDayKey, firstSeenMap.toString())
+            for (k in prefs.all.keys) {
+                if (k.startsWith("first_seen_") && k != seenDayKey) ed.remove(k)
+            }
+            ed.apply()
+        }
+
         // 5) 결과 JSON — 섹션별 정렬(정배열_이격은 재포착 우선, 그다음 등락률·거래대금 순)
         val formulas = listOf("세력_돌파", "초강세업글_돌파", "정배열_이격")
         val resultsJson = JSONObject()
@@ -1152,6 +1384,7 @@ class MainActivity : AppCompatActivity() {
 
         val elapsedSec = round1((System.currentTimeMillis() - startedAt) / 1000.0)
         val scannedAt = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = kst }.format(Date())
+        val scannedAtSec = SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = kst }.format(Date())
 
         return JSONObject().apply {
             put("lastTradedDate", lastTradedIso)
@@ -1159,12 +1392,19 @@ class MainActivity : AppCompatActivity() {
             put("candidateCount", total)
             put("elapsedSec", elapsedSec)
             put("scannedAt", scannedAt)
+            put("scannedAtSec", scannedAtSec)
             put("results", resultsJson)
             put("hitMap", hitMapJson)
         }
     }
 
     companion object {
+        private const val SCAN_PREFS = "scan_prefs"
+        private const val CHANNEL_ID = "condition_alerts"
+        private const val NOTIF_ID = 1401
+        private const val REQ_POST_NOTIFICATIONS = 1402
+        private const val AUTO_SCAN_TICK_MS = 15_000L
+        private val SCAN_FORMULAS = listOf("세력_돌파", "초강세업글_돌파", "정배열_이격")
         private val SCAN_EXCLUDE_KEYWORDS = listOf(
             "스팩", "리츠", "KODEX", "TIGER", "ACE", "SOL", "RISE", "PLUS", "HANARO", "ETF", "ETN"
         )

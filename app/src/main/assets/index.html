@@ -34,6 +34,12 @@
     --pill-up-bg: #ffffff;
     --pill-down-bg: #ffffff;
 
+    /* v1.4 조건검색 카드 indigo 틴트 */
+    --scan-head: #EEF2FF;
+    --scan-border: #A5B4FC;
+    --scan-text: #312E81;
+    --scan-strong: #6366F1;
+
     /* 2-col phone defaults */
     --name-fs: 12px;
     --rate-fs: 11.5px;
@@ -125,6 +131,11 @@
       --limit-bg: rgba(250, 204, 21, 0.20);
       --pill-up-bg: rgba(248, 113, 113, 0.14);
       --pill-down-bg: rgba(96, 165, 250, 0.14);
+
+      --scan-head: #1E1B4B;
+      --scan-border: rgba(165, 180, 252, 0.55);
+      --scan-text: #C7D2FE;
+      --scan-strong: #818CF8;
     }
   }
 
@@ -629,114 +640,137 @@
     border-color: var(--text);
   }
 
-  /* ---------------- v1.3 탭 · 조건검색 ---------------- */
-  .tabbar {
-    display: flex;
-    gap: 4px;
+  /* ---------------- v1.4 자동검색 바 · 조건검색 카드 ---------------- */
+  .autoscan {
     background: var(--surface);
-    border: 1px solid var(--line);
+    border: 1px solid var(--scan-border);
     border-radius: 12px;
-    padding: 4px;
+    padding: 6px 7px;
     box-shadow: var(--shadow);
-    margin-bottom: 8px;
+    margin-bottom: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
   }
-  .tab-btn {
-    flex: 1 1 0;
-    height: 36px;
-    border: 0;
-    border-radius: 9px;
-    background: transparent;
+  .as-row1 {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 5px;
+    min-width: 0;
+  }
+  .btn-scan-auto {
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 8px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
     color: var(--muted);
     font-family: inherit;
-    font-size: 14px;
+    font-size: 11.5px;
     font-weight: 800;
     letter-spacing: -0.01em;
     cursor: pointer;
-    transition: background 0.12s ease, color 0.12s ease;
-  }
-  .tab-btn.active {
-    background: var(--teal-head);
-    color: var(--teal-text);
-    box-shadow: inset 0 0 0 1px var(--teal-border);
-  }
-  #viewLeading[hidden], #viewScan[hidden] { display: none; }
-
-  .scan-bar {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 10px;
-    box-shadow: var(--shadow);
-    margin-bottom: 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .scan-row1 {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 6px 8px;
+    gap: 4px;
+    white-space: nowrap;
+    transition: transform 0.1s ease, opacity 0.15s ease;
+  }
+  .btn-scan-auto:active { transform: scale(0.96); opacity: 0.85; }
+  .btn-scan-auto.on {
+    background: var(--scan-head);
+    border-color: var(--scan-border);
+    color: var(--scan-text);
   }
   .btn-scan {
-    height: 40px;
-    padding: 0 14px;
-    border-radius: 10px;
-    border: 1px solid var(--teal-border);
-    background: var(--teal-head);
-    color: var(--teal-text);
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 8px;
+    border: 1px solid var(--scan-border);
+    background: var(--scan-head);
+    color: var(--scan-text);
     font-family: inherit;
-    font-size: 14px;
+    font-size: 11.5px;
     font-weight: 800;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 3px;
     white-space: nowrap;
     transition: transform 0.1s ease, opacity 0.15s ease;
   }
-  .btn-scan:active { transform: scale(0.97); opacity: 0.85; }
+  .btn-scan:active { transform: scale(0.96); opacity: 0.85; }
   .btn-scan.running { opacity: 0.55; pointer-events: none; }
-  .scan-meta {
-    font-size: 11.5px;
-    font-weight: 700;
+  .seg {
+    display: inline-flex;
+    height: 30px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .seg-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 0 8px;
+    height: 100%;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg-btn + .seg-btn { border-left: 1px solid var(--line-strong); }
+  .seg-btn.active {
+    background: var(--scan-head);
+    color: var(--scan-text);
+  }
+  .as-meta {
+    font-size: 10.5px;
+    font-weight: 600;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    padding: 0 1px;
   }
   .scan-progress {
-    height: 7px;
-    border-radius: 4px;
+    height: 4px;
+    border-radius: 2px;
     background: var(--surface-sub);
     border: 1px solid var(--line);
     overflow: hidden;
   }
+  .scan-progress[hidden] { display: none; }
   .scan-progress-fill {
     height: 100%;
     width: 0%;
-    background: var(--teal-strong);
+    background: var(--scan-strong);
     transition: width 0.2s ease;
   }
-  .scan-status {
-    font-size: 12px;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
+
+  /* 조건검색 카드 3장 — 테마 카드와 같은 모양, indigo 틴트 헤더로 구분 */
+  .card.scan-card { border-color: var(--scan-border); }
+  .card.scan-card .card-head {
+    background: var(--scan-head);
+    border-bottom-color: var(--scan-border);
   }
-  .scan-list {
-    display: grid;
-    gap: 10px;
-    align-items: start;
+  .card.scan-card .theme-name {
+    color: var(--scan-text);
+    font-size: calc(var(--theme-fs) - 1px);
+    letter-spacing: -0.04em;
   }
-  .scan-card .card-desc {
-    white-space: normal;
-    line-height: 1.35;
-  }
+  .card.scan-card .avg-pill { padding: 2px 4px; }
   .scan-empty {
-    padding: 14px 12px;
-    text-align: center;
+    padding: var(--row-py) var(--row-px);
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--desc-fs);
+    line-height: 1.35;
   }
   .cnt-pill {
     flex-shrink: 0;
@@ -746,12 +780,29 @@
     padding: 2px 6px;
     border-radius: 7px;
     white-space: nowrap;
-    color: var(--teal-text);
+    color: var(--scan-text);
     background: var(--surface);
-    border: 1px solid var(--teal-border);
+    border: 1px solid var(--scan-border);
     font-variant-numeric: tabular-nums;
   }
   .cnt-pill.zero { color: var(--muted); border-color: var(--line-strong); }
+
+  /* 종목 행: 현재가 오른쪽 최초 포착 시각(HH:mm) */
+  .s-price-wrap {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+  }
+  .s-firstseen {
+    flex-shrink: 0;
+    font-size: var(--tv-fs);
+    font-weight: 600;
+    color: var(--muted);
+    opacity: 0.9;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .badge {
     flex-shrink: 0;
     font-size: 9.5px;
@@ -770,11 +821,6 @@
 </head>
 <body>
   <div class="wrap">
-    <nav class="tabbar" role="tablist" aria-label="화면 전환">
-      <button type="button" class="tab-btn active" data-tab="leading" role="tab" aria-selected="true">주도주</button>
-      <button type="button" class="tab-btn" data-tab="scan" role="tab" aria-selected="false">조건검색</button>
-    </nav>
-    <div id="viewLeading">
     <header class="topbar">
       <div class="top-row">
         <div class="title-group">
@@ -789,6 +835,11 @@
       <div class="ctrl-row">
         <button class="btn-refresh" id="refreshBtn" type="button" aria-label="새로고침">↻ 새로고침</button>
         <button class="btn-auto on" id="autoBtn" type="button" aria-pressed="true">자동 30초 ON</button>
+        <div class="view-toggle" role="group" aria-label="시세 새로고침 주기">
+          <button type="button" class="vt-btn rt-btn" data-auto-ms="5000" aria-pressed="false">5초</button>
+          <button type="button" class="vt-btn rt-btn" data-auto-ms="15000" aria-pressed="false">15초</button>
+          <button type="button" class="vt-btn rt-btn active" data-auto-ms="30000" aria-pressed="true">30초</button>
+        </div>
         <div class="view-toggle" role="group" aria-label="보기 전환">
           <button type="button" class="vt-btn" data-cols="1" aria-pressed="false">1열</button>
           <button type="button" class="vt-btn active" data-cols="2" aria-pressed="true">2열</button>
@@ -803,26 +854,25 @@
         <button type="button" class="search-clear" id="searchClear" aria-label="검색어 지우기" hidden>✕</button>
       </div>
     </header>
+
+    <section class="autoscan" id="autoScanBar" aria-label="자동검색">
+      <div class="as-row1">
+        <button class="btn-scan-auto on" id="scanAutoBtn" type="button" aria-pressed="true">자동검색 ON</button>
+        <button class="btn-scan" id="scanBtn" type="button" aria-label="지금 바로 스캔">↻ 스캔</button>
+        <div class="seg" role="group" aria-label="자동검색 주기">
+          <button type="button" class="seg-btn" data-scan-min="1" aria-pressed="false">1분</button>
+          <button type="button" class="seg-btn" data-scan-min="3" aria-pressed="false">3분</button>
+          <button type="button" class="seg-btn active" data-scan-min="5" aria-pressed="true">5분</button>
+        </div>
+      </div>
+      <div class="as-meta" id="scanMeta">스캔 전</div>
+      <div class="scan-progress" id="scanProgress" hidden><div class="scan-progress-fill" id="scanFill"></div></div>
+    </section>
+
     <main class="grid" id="grid">
       <div class="empty">실시간 강세 테마 불러오는 중…</div>
     </main>
     <div class="hint">중앙 세로선 = 전일종가 · 가로 -30% ~ +30% · 노란 줄 ↑ = 상한가 · 종목을 누르면 상세</div>
-    </div>
-
-    <div id="viewScan" hidden>
-      <section class="scan-bar">
-        <div class="scan-row1">
-          <button class="btn-scan" id="scanBtn" type="button">🔍 전체 스캔 시작</button>
-          <span class="scan-meta" id="scanMeta">기준일 -</span>
-        </div>
-        <div class="scan-progress"><div class="scan-progress-fill" id="scanFill"></div></div>
-        <div class="scan-status" id="scanStatus">‘전체 스캔 시작’을 누르면 3개 조건식으로 전체 후보를 스캔해.</div>
-      </section>
-      <main class="scan-list" id="scanSections">
-        <div class="empty">아직 스캔 결과가 없어. 위 ‘전체 스캔 시작’을 눌러 줘!</div>
-      </main>
-      <div class="hint">세력_돌파 · 초강세업글_돌파 · 정배열_이격 · 종목을 누르면 상세</div>
-    </div>
   </div>
 
   <div class="backdrop" id="backdrop" role="dialog" aria-modal="true">
@@ -843,8 +893,11 @@
 (function() {
   const LS_COLS = "leadingboard.cols";
   const LS_AUTO = "leadingboard.auto";
-  const LS_TAB = "leadingboard.tab";
-  const AUTO_MS = 30000;
+  const LS_AUTO_MS = "leadingboard.autoMs";
+  const LS_SCAN_AUTO = "leadingboard.scanAuto";
+  const LS_SCAN_MIN = "leadingboard.scanIntervalMin";
+  const AUTO_MS_OPTIONS = [5000, 15000, 30000];
+  const SCAN_MIN_OPTIONS = [1, 3, 5];
 
   const fmt = (n) => Number(n || 0).toLocaleString("ko-KR");
   const fmtPct = (v) => (v > 0 ? "+" : "") + Number(v || 0).toFixed(2) + "%";
@@ -888,13 +941,21 @@
   let query = "";
   let isLoading = false;
   let autoOn = true;
+  let autoMs = 30000;
   let autoTimer = null;
+  let themeFailed = false;
 
-  // ----- v1.3 조건검색 상태 -----
+  // ----- v1.4 조건검색 상태 -----
+  let scanData = null;
   let scanHitMap = {};
   let scanRunning = false;
+  let scanRunningText = "";
+  let scanErrorText = "";
   let scanTimeout = null;
-  let activeTab = "leading";
+  let scanAutoOn = true;
+  let scanIntervalMin = 5;
+  let scanAutoTimer = null;
+  let nextScanAt = 0;
 
   const FORMULA_BADGE = {
     "세력_돌파": ["돌파", "b-breakout"],
@@ -967,13 +1028,22 @@
 
     const mid = document.createElement("div");
     mid.className = "s-mid";
+    const priceWrap = document.createElement("span");
+    priceWrap.className = "s-price-wrap";
     const priceEl = document.createElement("span");
     priceEl.className = "s-price";
     priceEl.textContent = `${fmt(s.cp)}원`;
+    priceWrap.appendChild(priceEl);
+    if (s.firstSeen) {
+      const fsEl = document.createElement("span");
+      fsEl.className = "s-firstseen";
+      fsEl.textContent = s.firstSeen;
+      priceWrap.appendChild(fsEl);
+    }
     const tvEl = document.createElement("span");
     tvEl.className = "s-tv";
     tvEl.textContent = s.tv_eok > 0 ? `${fmt(s.tv_eok)}억` : "-";
-    mid.append(priceEl, tvEl);
+    mid.append(priceWrap, tvEl);
 
     const bar = document.createElement("div");
     bar.className = "s-bar";
@@ -989,9 +1059,11 @@
       if (currentData && Array.isArray(currentData.themes) && currentData.themes.length > 0) {
         return; // keep last good snapshot on a failed refresh
       }
-      document.getElementById("grid").innerHTML = `<div class="empty">데이터를 불러오지 못했어. 새로고침을 눌러 줘!</div>`;
+      themeFailed = true;
+      renderGrid();
       return;
     }
+    themeFailed = false;
     currentData = data;
     document.getElementById("stamp").textContent =
       `${data.date || "--.--"}(${data.weekday || "-"}) ${data.time || "--:--"}`;
@@ -1000,11 +1072,98 @@
     renderGrid();
   }
 
+  // ----- v1.4 조건검색 카드 3장 (테마 카드와 같은 디자인, 같은 그리드 1~3칸) -----
+  function scanSectionList(key) {
+    const results = (scanData && scanData.results) || null;
+    if (!results || !Array.isArray(results[key])) return null;
+    return results[key];
+  }
+
+  function buildScanCard(def, q) {
+    const list = scanSectionList(def.key);
+    const formulaMatch = !!q && def.key.toLowerCase().includes(q);
+    let shown = [];
+    if (list) {
+      shown = (!q || formulaMatch)
+        ? list
+        : list.filter((s) => String(s.name || "").toLowerCase().includes(q));
+    }
+    if (q && !formulaMatch && shown.length === 0) return null;
+
+    const card = document.createElement("section");
+    card.className = "card scan-card";
+
+    const head = document.createElement("div");
+    head.className = "card-head";
+    const nameEl = document.createElement("span");
+    nameEl.className = "theme-name";
+    nameEl.textContent = def.key;
+    let pill;
+    if (list && list.length > 0) {
+      const avg = list.reduce((a, s) => a + Number(s.rate || 0), 0) / list.length;
+      pill = document.createElement("span");
+      pill.className = "avg-pill " + (avg >= 0 ? "up" : "down");
+      pill.textContent = fmtPct(avg);
+    } else {
+      pill = document.createElement("span");
+      pill.className = "cnt-pill zero";
+      pill.textContent = "0건";
+    }
+    head.append(nameEl, pill);
+    card.appendChild(head);
+
+    if (!list) {
+      const st = document.createElement("div");
+      st.className = "scan-empty";
+      st.textContent = scanRunning ? "스캔 중…" : "스캔 전";
+      card.appendChild(st);
+      return card;
+    }
+
+    if (shown.length === 0) {
+      const st = document.createElement("div");
+      st.className = "scan-empty";
+      st.textContent = list.length === 0 ? "포착 종목 없음" : "검색 결과 없음";
+      card.appendChild(st);
+      return card;
+    }
+
+    const desc = document.createElement("div");
+    desc.className = "card-desc";
+    desc.textContent = `${list.length}건 · ${def.desc}`;
+    card.appendChild(desc);
+
+    shown.forEach((s) => {
+      card.appendChild(buildStockRow(s, def.key, {
+        scan: true,
+        showPrevHit: def.key === "정배열_이격",
+      }));
+    });
+    return card;
+  }
+
   function renderGrid() {
     const grid = document.getElementById("grid");
-    if (!currentData || !Array.isArray(currentData.themes)) return;
-
+    if (!grid) return;
     const q = query;
+    grid.innerHTML = "";
+    let count = 0;
+
+    // 1~3칸: 조건검색 카드 3장
+    SCAN_SECTIONS.forEach((def) => {
+      const card = buildScanCard(def, q);
+      if (card) { grid.appendChild(card); count++; }
+    });
+
+    // 4~12칸: 주도 테마 8개 + 개별이슈 1개
+    if (!currentData || !Array.isArray(currentData.themes)) {
+      const ph = document.createElement("div");
+      ph.className = "empty";
+      ph.textContent = themeFailed ? "데이터를 불러오지 못했어. 새로고침을 눌러 줘!" : "실시간 강세 테마 불러오는 중…";
+      grid.appendChild(ph);
+      return;
+    }
+
     const items = [];
     currentData.themes.forEach((th) => {
       const stocks = Array.isArray(th.stocks) ? th.stocks : [];
@@ -1015,15 +1174,6 @@
       if (q && !themeHit && shown.length === 0) return;
       items.push({ th, stocks: shown });
     });
-
-    grid.innerHTML = "";
-    if (items.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "empty";
-      empty.textContent = `‘${document.getElementById("searchInput").value.trim()}’ 검색 결과가 없어`;
-      grid.appendChild(empty);
-      return;
-    }
 
     items.forEach(({ th, stocks }) => {
       const avg = Number(th.avgRate ?? th.themeRate ?? 0);
@@ -1052,107 +1202,132 @@
       });
 
       grid.appendChild(card);
+      count++;
     });
+
+    if (q && count === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = `‘${document.getElementById("searchInput").value.trim()}’ 검색 결과가 없어`;
+      grid.appendChild(empty);
+    }
   }
 
-  // ----- v1.3 조건검색 탭 -----
-  function setScanStatus(text) {
-    document.getElementById("scanStatus").textContent = text;
-  }
-
-  function renderScan(data) {
-    scanHitMap = (data && data.hitMap && typeof data.hitMap === "object") ? data.hitMap : {};
-    document.getElementById("scanMeta").textContent =
-      `${data.lastTradedLabel || "-"} · 후보 ${fmt(data.candidateCount)} · ${Number(data.elapsedSec || 0).toFixed(1)}초`;
-
-    const wrap = document.getElementById("scanSections");
-    wrap.innerHTML = "";
-    const results = (data && data.results) || {};
-    SCAN_SECTIONS.forEach((def) => {
-      const list = Array.isArray(results[def.key]) ? results[def.key] : [];
-      const card = document.createElement("section");
-      card.className = "card scan-card";
-
-      const head = document.createElement("div");
-      head.className = "card-head";
-      const nameEl = document.createElement("span");
-      nameEl.className = "theme-name";
-      nameEl.textContent = def.key;
-      const pill = document.createElement("span");
-      pill.className = "cnt-pill" + (list.length === 0 ? " zero" : "");
-      pill.textContent = `${list.length}건`;
-      head.append(nameEl, pill);
-      card.appendChild(head);
-
-      const desc = document.createElement("div");
-      desc.className = "card-desc";
-      desc.textContent = def.desc;
-      card.appendChild(desc);
-
-      if (list.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "scan-empty";
-        empty.textContent = "포착 종목 없음";
-        card.appendChild(empty);
+  // ----- v1.4 자동검색 · 조건검색 스캔 -----
+  function refreshScanMeta() {
+    const el = document.getElementById("scanMeta");
+    if (!el) return;
+    if (scanRunning) {
+      el.textContent = scanRunningText || "스캔 중…";
+      return;
+    }
+    const parts = [];
+    if (scanErrorText) parts.push(scanErrorText);
+    if (scanData && !scanData.error) {
+      parts.push(`마지막 ${scanData.scannedAtSec || scanData.scannedAt || "--:--:--"}`);
+      parts.push(`${Number(scanData.elapsedSec || 0).toFixed(1)}초`);
+    } else if (!scanErrorText) {
+      parts.push("스캔 전");
+    }
+    if (scanAutoOn) {
+      if (nextScanAt) {
+        const remain = Math.max(0, Math.ceil((nextScanAt - Date.now()) / 1000));
+        parts.push(`다음 스캔 ${remain}초`);
       } else {
-        list.forEach((s) => {
-          card.appendChild(buildStockRow(s, def.key, {
-            scan: true,
-            showPrevHit: def.key === "정배열_이격",
-          }));
-        });
+        parts.push("다음 스캔 대기");
       }
-      wrap.appendChild(card);
-    });
-
-    // 마지막 스캔 포착 종목은 주도주 탭 카드에도 돌파/초강세/정배열 뱃지로 반영
-    try { renderGrid(); } catch (_) {}
-  }
-
-  function setTab(tab) {
-    activeTab = tab === "scan" ? "scan" : "leading";
-    document.getElementById("viewLeading").hidden = activeTab !== "leading";
-    document.getElementById("viewScan").hidden = activeTab !== "scan";
-    document.querySelectorAll(".tab-btn").forEach((b) => {
-      const on = b.getAttribute("data-tab") === activeTab;
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-selected", on ? "true" : "false");
-    });
-    try { localStorage.setItem(LS_TAB, activeTab); } catch (_) {}
+    } else {
+      parts.push("자동검색 OFF");
+    }
+    if (scanData && scanData.lastTradedLabel) parts.push(scanData.lastTradedLabel);
+    el.textContent = parts.join(" · ");
   }
 
   function finishScanRunning() {
     scanRunning = false;
     const btn = document.getElementById("scanBtn");
     btn.classList.remove("running");
-    btn.textContent = "🔍 전체 스캔 시작";
+    btn.textContent = "↻ 스캔";
     if (scanTimeout) { clearTimeout(scanTimeout); scanTimeout = null; }
+    document.getElementById("scanProgress").hidden = true;
+  }
+
+  function beginScanRunningUI() {
+    scanRunning = true;
+    scanErrorText = "";
+    scanRunningText = "후보 종목 불러오는 중…";
+    const btn = document.getElementById("scanBtn");
+    btn.classList.add("running");
+    btn.textContent = "스캔 중…";
+    document.getElementById("scanProgress").hidden = false;
+    document.getElementById("scanFill").style.width = "0%";
+    // 진행 중에는 다음 주기 타이머를 멈춰 두고, 완료 시점부터 다시 시작한다(중첩 방지)
+    if (scanAutoTimer) { clearTimeout(scanAutoTimer); scanAutoTimer = null; }
+    nextScanAt = 0;
+    if (scanTimeout) clearTimeout(scanTimeout);
+    scanTimeout = setTimeout(() => {
+      if (scanRunning) {
+        finishScanRunning();
+        scanErrorText = "스캔 응답 없음 — 다시 시도해 줘";
+        rescheduleAutoFromNow();
+      }
+    }, 180000);
+    if (!scanData) renderGrid();
+    refreshScanMeta();
   }
 
   function startScan() {
     if (scanRunning) return;
     if (!(window.AndroidBridge && typeof window.AndroidBridge.runConditionScan === "function")) {
-      setScanStatus("조건검색 스캔은 앱에서 실행돼.");
+      scanErrorText = "조건검색 스캔은 앱에서 실행돼";
+      refreshScanMeta();
       return;
     }
-    scanRunning = true;
-    const btn = document.getElementById("scanBtn");
-    btn.classList.add("running");
-    btn.textContent = "스캔 중…";
-    document.getElementById("scanFill").style.width = "0%";
-    setScanStatus("후보 종목 불러오는 중… (0.0초)");
-    if (scanTimeout) clearTimeout(scanTimeout);
-    scanTimeout = setTimeout(() => {
-      if (scanRunning) {
-        finishScanRunning();
-        setScanStatus("스캔 응답이 없어서 멈췄어. 다시 시도해 줘.");
-      }
-    }, 180000);
+    beginScanRunningUI();
     try {
       window.AndroidBridge.runConditionScan();
     } catch (_) {
       finishScanRunning();
-      setScanStatus("스캔을 시작하지 못했어.");
+      scanErrorText = "스캔을 시작하지 못했어";
+      rescheduleAutoFromNow();
+    }
+  }
+
+  // 완료 시점 기준으로 다음 자동 스캔 예약 (요청 중첩 방지)
+  function rescheduleAutoFromNow() {
+    if (scanAutoTimer) { clearTimeout(scanAutoTimer); scanAutoTimer = null; }
+    if (!scanAutoOn) {
+      nextScanAt = 0;
+      refreshScanMeta();
+      return;
+    }
+    const waitMs = scanIntervalMin * 60000;
+    nextScanAt = Date.now() + waitMs;
+    scanAutoTimer = setTimeout(fireAutoScan, waitMs);
+    refreshScanMeta();
+  }
+
+  function fireAutoScan() {
+    scanAutoTimer = null;
+    if (!scanAutoOn) { nextScanAt = 0; refreshScanMeta(); return; }
+    if (scanRunning) { rescheduleAutoFromNow(); return; }
+    let started = false;
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.runAutoConditionScan === "function") {
+        started = !!window.AndroidBridge.runAutoConditionScan();
+      }
+    } catch (_) {
+      started = false;
+    }
+    if (started) {
+      // 스캔 시작됨 → onScanData 완료 시점에 다음 주기가 잡힌다
+      nextScanAt = 0;
+      refreshScanMeta();
+    } else {
+      // 장외 시간·자동검색 OFF·직전 스캔 직후 등 → 30초 뒤 다시 확인
+      nextScanAt = Date.now() + 30000;
+      scanAutoTimer = setTimeout(fireAutoScan, 30000);
+      refreshScanMeta();
     }
   }
 
@@ -1161,9 +1336,11 @@
     let p;
     try { p = typeof payload === "string" ? JSON.parse(payload) : payload; } catch (_) { return; }
     if (!p) return;
+    if (!scanRunning) beginScanRunningUI(); // 앱 열때·주기·onResume 자동 스캔 시작 감지
     const elapsed = Number(p.elapsed || 0).toFixed(1);
     if (p.phase === "collect") {
-      setScanStatus(`후보 종목 불러오는 중… (${elapsed}초)`);
+      scanRunningText = `후보 종목 불러오는 중… (${elapsed}초)`;
+      refreshScanMeta();
       return;
     }
     const total = Number(p.total || 0);
@@ -1171,10 +1348,11 @@
     if (total > 0) {
       const pct = Math.max(0, Math.min(100, (done / total) * 100));
       document.getElementById("scanFill").style.width = pct.toFixed(1) + "%";
-      setScanStatus(`후보 ${fmt(total)}개 중 ${fmt(done)}개 스캔… (${elapsed}초)`);
+      scanRunningText = `후보 ${fmt(total)}개 중 ${fmt(done)}개 스캔… (${elapsed}초)`;
     } else {
-      setScanStatus(`후보 ${fmt(total)}개 스캔 준비 중… (${elapsed}초)`);
+      scanRunningText = `후보 ${fmt(total)}개 스캔 준비 중… (${elapsed}초)`;
     }
+    refreshScanMeta();
   };
 
   // Called from MainActivity via webView.evaluateJavascript("window.onScanData(...)")
@@ -1183,13 +1361,68 @@
     let data = null;
     try { data = typeof payload === "string" ? JSON.parse(payload) : payload; } catch (_) { data = null; }
     if (!data || data.error) {
-      setScanStatus("스캔 실패: " + ((data && data.error) || "알 수 없는 오류"));
+      scanErrorText = "스캔 실패: " + ((data && data.error) || "알 수 없는 오류");
+      rescheduleAutoFromNow();
       return;
     }
-    document.getElementById("scanFill").style.width = "100%";
-    setScanStatus(`스캔 완료 · 후보 ${fmt(data.candidateCount)}개 · ${Number(data.elapsedSec || 0).toFixed(1)}초 · ${data.lastTradedLabel || ""} · ${data.scannedAt || ""}`);
-    renderScan(data);
+    scanData = data;
+    scanErrorText = "";
+    scanHitMap = (data.hitMap && typeof data.hitMap === "object") ? data.hitMap : {};
+    renderGrid();
+    rescheduleAutoFromNow();
   };
+
+  function updateScanAutoUI() {
+    const btn = document.getElementById("scanAutoBtn");
+    btn.classList.toggle("on", scanAutoOn);
+    btn.setAttribute("aria-pressed", scanAutoOn ? "true" : "false");
+    btn.textContent = scanAutoOn ? "자동검색 ON" : "자동검색 OFF";
+  }
+
+  function updateScanIntervalUI() {
+    document.querySelectorAll(".seg-btn[data-scan-min]").forEach((b) => {
+      const on = Number(b.getAttribute("data-scan-min")) === scanIntervalMin;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function bridgeSetScanAuto(on) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setAutoScan === "function") {
+      try { window.AndroidBridge.setAutoScan(!!on); } catch (_) {}
+    }
+  }
+  function bridgeSetScanInterval(min) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setScanInterval === "function") {
+      try { window.AndroidBridge.setScanInterval(Number(min)); } catch (_) {}
+    }
+  }
+
+  function setScanAuto(on, save) {
+    scanAutoOn = !!on;
+    updateScanAutoUI();
+    if (save) {
+      try { localStorage.setItem(LS_SCAN_AUTO, scanAutoOn ? "1" : "0"); } catch (_) {}
+      bridgeSetScanAuto(scanAutoOn);
+    }
+    if (!scanAutoOn) {
+      if (scanAutoTimer) { clearTimeout(scanAutoTimer); scanAutoTimer = null; }
+      nextScanAt = 0;
+      refreshScanMeta();
+    } else if (!scanRunning) {
+      rescheduleAutoFromNow();
+    }
+  }
+
+  function setScanInterval(min, save) {
+    scanIntervalMin = SCAN_MIN_OPTIONS.includes(Number(min)) ? Number(min) : 5;
+    updateScanIntervalUI();
+    if (save) {
+      try { localStorage.setItem(LS_SCAN_MIN, String(scanIntervalMin)); } catch (_) {}
+      bridgeSetScanInterval(scanIntervalMin);
+    }
+    if (scanAutoOn && !scanRunning) rescheduleAutoFromNow();
+  }
 
   function openSheet(s, themeName) {
     const isLimit = Number(s.rate || 0) >= 29.5;
@@ -1205,6 +1438,9 @@
       <div class="kv"><div class="kv-k">전일종가</div><div class="kv-v">${fmt(s.prev)}원</div></div>
       <div class="kv"><div class="kv-k">고가</div><div class="kv-v" style="color:var(--up)">${fmt(s.hi)}원</div></div>
       <div class="kv"><div class="kv-k">저가</div><div class="kv-v" style="color:var(--down)">${fmt(s.lo)}원</div></div>` +
+      (s.firstSeen
+        ? `<div class="kv" style="grid-column:1/-1"><div class="kv-k">최초 포착</div><div class="kv-v">${escHtml(s.firstSeen)}</div></div>`
+        : "") +
       (s.prevHit
         ? `<div class="kv" style="grid-column:1/-1"><div class="kv-k">재포착 · 이전 돌파 이력</div><div class="kv-v" style="font-size:12px">${escHtml(s.prevBreakout || "이력 있음")}</div></div>`
         : "");
@@ -1229,7 +1465,7 @@
     if (loadingTimer) clearTimeout(loadingTimer);
     loadingTimer = setTimeout(() => {
       finishLoading();
-      if (document.querySelectorAll("#grid .card").length === 0) render(null);
+      if (document.querySelectorAll("#grid .card:not(.scan-card)").length === 0) render(null);
     }, 25000);
   }
   function finishLoading() {
@@ -1268,12 +1504,18 @@
     }
   };
 
-  // ----- Auto refresh (30s) -----
+  // ----- Auto refresh (5초 / 15초 / 30초 선택, 기본 30초) -----
   function updateAutoUI() {
     const btn = document.getElementById("autoBtn");
+    const sec = Math.round(autoMs / 1000);
     btn.classList.toggle("on", autoOn);
     btn.setAttribute("aria-pressed", autoOn ? "true" : "false");
-    btn.textContent = autoOn ? "자동 30초 ON" : "자동 30초 OFF";
+    btn.textContent = autoOn ? `자동 ${sec}초 ON` : `자동 ${sec}초 OFF`;
+    document.querySelectorAll(".rt-btn").forEach((b) => {
+      const on = Number(b.getAttribute("data-auto-ms")) === autoMs;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
   }
   function clearAuto() {
     if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
@@ -1283,7 +1525,7 @@
     if (!autoOn || document.visibilityState === "hidden") return;
     autoTimer = setInterval(() => {
       if (document.visibilityState === "visible" && autoOn && !isLoading) refresh();
-    }, AUTO_MS);
+    }, autoMs);
   }
   function setAuto(on, save) {
     autoOn = !!on;
@@ -1291,11 +1533,23 @@
     scheduleAuto();
     if (save) { try { localStorage.setItem(LS_AUTO, autoOn ? "1" : "0"); } catch (_) {} }
   }
+  function setAutoMs(ms, save) {
+    autoMs = AUTO_MS_OPTIONS.includes(Number(ms)) ? Number(ms) : 30000;
+    updateAutoUI();
+    scheduleAuto();
+    if (save) { try { localStorage.setItem(LS_AUTO_MS, String(autoMs)); } catch (_) {} }
+  }
 
   try {
     autoOn = localStorage.getItem(LS_AUTO) !== "0";
   } catch (_) {
     autoOn = true;
+  }
+  try {
+    const savedMs = Number(localStorage.getItem(LS_AUTO_MS));
+    if (AUTO_MS_OPTIONS.includes(savedMs)) autoMs = savedMs;
+  } catch (_) {
+    autoMs = 30000;
   }
   updateAutoUI();
 
@@ -1303,7 +1557,7 @@
   function setCols(mode, save) {
     mode = mode === "1" ? "1" : "2";
     html.setAttribute("data-cols", mode);
-    document.querySelectorAll(".vt-btn").forEach((b) => {
+    document.querySelectorAll(".vt-btn[data-cols]").forEach((b) => {
       const on = b.getAttribute("data-cols") === mode;
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
@@ -1336,13 +1590,18 @@
   // ----- Events -----
   document.getElementById("refreshBtn").addEventListener("click", refresh);
   document.getElementById("autoBtn").addEventListener("click", () => setAuto(!autoOn, true));
-  document.querySelectorAll(".vt-btn").forEach((b) => {
+  document.querySelectorAll(".vt-btn[data-cols]").forEach((b) => {
     b.addEventListener("click", () => setCols(b.getAttribute("data-cols"), true));
+  });
+  document.querySelectorAll(".rt-btn").forEach((b) => {
+    b.addEventListener("click", () => setAutoMs(b.getAttribute("data-auto-ms"), true));
   });
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       scheduleAuto();
+      refreshScanMeta();
+      if (scanAutoOn && !scanRunning && !scanAutoTimer) rescheduleAutoFromNow();
       refresh();
     } else {
       clearAuto(); // pause auto refresh while hidden
@@ -1352,14 +1611,32 @@
   scheduleAuto();
   refresh();
 
-  // ----- v1.3 조건검색 탭 이벤트 -----
+  // ----- v1.4 자동검색 이벤트 · 초기화 -----
   document.getElementById("scanBtn").addEventListener("click", startScan);
-  document.querySelectorAll(".tab-btn").forEach((b) => {
-    b.addEventListener("click", () => setTab(b.getAttribute("data-tab")));
+  document.getElementById("scanAutoBtn").addEventListener("click", () => setScanAuto(!scanAutoOn, true));
+  document.querySelectorAll(".seg-btn[data-scan-min]").forEach((b) => {
+    b.addEventListener("click", () => setScanInterval(Number(b.getAttribute("data-scan-min")), true));
   });
-  let savedTab = "leading";
-  try { savedTab = localStorage.getItem(LS_TAB) === "scan" ? "scan" : "leading"; } catch (_) {}
-  setTab(savedTab);
+  try {
+    scanAutoOn = localStorage.getItem(LS_SCAN_AUTO) !== "0";
+  } catch (_) {
+    scanAutoOn = true;
+  }
+  try {
+    const savedMin = Number(localStorage.getItem(LS_SCAN_MIN));
+    if (SCAN_MIN_OPTIONS.includes(savedMin)) scanIntervalMin = savedMin;
+  } catch (_) {
+    scanIntervalMin = 5;
+  }
+  updateScanAutoUI();
+  updateScanIntervalUI();
+  bridgeSetScanAuto(scanAutoOn);
+  bridgeSetScanInterval(scanIntervalMin);
+  setInterval(() => {
+    if (!scanRunning) refreshScanMeta();
+  }, 1000);
+  if (scanAutoOn) rescheduleAutoFromNow();
+  refreshScanMeta();
 })();
 </script>
 </body>
