@@ -1612,6 +1612,7 @@
   .field input[type="text"],
   .field input[type="number"],
   .field input[type="search"],
+  .field input[type="password"],
   .field textarea {
     width: 100%;
     height: 38px;
@@ -1688,6 +1689,50 @@
   .hm-picked { font-size: 12px; font-weight: 800; color: var(--muted); margin: 0 0 9px; min-height: 16px; }
   .hm-picked.ok { color: #059669; }
   .hm-picked.err { color: var(--up); }
+
+  /* ================= v2.0 한투 OpenAPI 잔고 연동 ================= */
+  .hm-kis-cash {
+    margin-top: 7px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--line);
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hm-kis-cash b { color: #0d9488; font-weight: 800; }
+  .hm-kis-cash.err { color: var(--up); }
+  .hm-kis-cash[hidden] { display: none; }
+  .kis-status-row { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; min-width: 0; }
+  .kis-badge {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--line-strong);
+    white-space: nowrap;
+  }
+  .kis-badge.off { background: var(--surface-sub); color: var(--muted); }
+  .kis-badge.on { background: rgba(45, 212, 191, 0.16); border-color: #2dd4bf; color: #0f766e; }
+  .kis-status-note { font-size: 10.5px; color: var(--muted); font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kis-note {
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--muted);
+    background: var(--surface-sub);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 8px 9px;
+    margin: 2px 0 9px;
+  }
+  @media (prefers-color-scheme: dark) {
+    .kis-badge.on { color: #5eead4; }
+    .hm-kis-cash b { color: #5eead4; }
+  }
 
   /* ================= v1.9 뉴스·일정 탭 ================= */
   .news-chips {
@@ -1881,6 +1926,8 @@
         </div>
         <div class="ctrl-group holdings-only" id="holdingsCtrl" role="group" aria-label="보유·관심 관리">
           <button class="btn-hm" id="holdRefreshBtn" type="button" aria-label="보유 시세 갱신">↻ 시세갱신</button>
+          <button class="btn-hm" id="kisConfigBtn" type="button" aria-label="한투 연동 설정">⚙️ 한투연동</button>
+          <button class="btn-hm" id="kisSyncBtn" type="button" aria-label="한투 잔고 동기화">🔄 잔고동기화</button>
           <button class="btn-hm add" id="holdAddBtn" type="button">+ 종목추가</button>
         </div>
         <div class="ctrl-group news-only" id="newsCtrl" role="group" aria-label="뉴스·일정">
@@ -2078,6 +2125,39 @@
     </div>
   </div>
 
+  <!-- v2.0 한국투자증권 OpenAPI 잔고 연동 설정 모달 (100% 조회 전용 · 키는 폰 내부에만 암호화 저장) -->
+  <div class="backdrop" id="kisBackdrop" role="dialog" aria-modal="true" aria-label="한투 연동 설정">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 class="sheet-title">⚙️ 한투 연동 설정</h2>
+        <button type="button" class="btn-mini" id="kisCloseX" aria-label="닫기">✕</button>
+      </div>
+      <div class="kis-status-row">
+        <span class="kis-badge off" id="kisStatusBadge">미연동</span>
+        <span class="kis-status-note">한국투자증권 OpenAPI · 실전 계좌</span>
+      </div>
+      <div class="field">
+        <label for="kisAppKey">App Key</label>
+        <input id="kisAppKey" type="text" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="KIS Developers App Key">
+      </div>
+      <div class="field">
+        <label for="kisAppSecret">App Secret</label>
+        <input id="kisAppSecret" type="password" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="KIS Developers App Secret">
+      </div>
+      <div class="field">
+        <label for="kisAccount">계좌번호 (10자리, 하이픈 자동 제거)</label>
+        <input id="kisAccount" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="예: 12345678-01">
+      </div>
+      <div class="kis-note">100% 조회 전용(주문 불가) · 키는 이 폰 내부에만 암호화 저장되며 외부로 전송되지 않습니다.</div>
+      <div class="hm-picked" id="kisMsg"></div>
+      <div class="sheet-actions">
+        <button type="button" class="btn-primary" id="kisSaveBtn">저장</button>
+        <button type="button" class="btn-danger" id="kisClearBtn">연동 해제</button>
+        <button type="button" class="btn-close" id="kisCancelBtn">닫기</button>
+      </div>
+    </div>
+  </div>
+
 <script>
 (function() {
   const LS_COLS = "leadingboard.cols";
@@ -2212,6 +2292,12 @@
   let newsPendingReset = false;
   let calendarData = null;            // {date, events}
   let calendarReq = false;
+  // ----- v2.0 한투 OpenAPI(실전 잔고 조회 전용) 연동 상태 -----
+  const LS_KIS_SUMMARY = "leadingboard.kisSummary";
+  let kisStatus = { configured: false, canoMasked: "", hasToken: false, tokenExp: 0 };
+  let kisSummary = loadKisSummary();   // {dncaTotAmt, totEvluAmt, ..., ts} — localStorage 캐시
+  let kisSyncInFlight = false;
+  let kisLastError = "";
 
   const FORMULA_BADGE = {
     "세력_돌파": ["돌파", "b-breakout"],
@@ -4362,7 +4448,8 @@
           qty: Number(x.qty) || 0,
           target: Number(x.target) || 0,
           stop: Number(x.stop) || 0,
-          exclude: !!x.exclude
+          exclude: !!x.exclude,
+          kis: !!x.kis
         });
       });
       return out;
@@ -4587,6 +4674,26 @@
       mkKv("평가손익", pnlText, pnlCls, "hmSumPnl")
     );
     card.appendChild(sg);
+
+    // v2.0 한투 잔고 동기화 보조 줄: 예수금 {금액}원 · HH:MM 동기화 (동기화·오류·진행 중일 때만)
+    let kisLineText = "";
+    let kisLineErr = false;
+    if (kisSyncInFlight) {
+      kisLineText = "🔄 한투 잔고 불러오는 중…";
+    } else if (kisLastError) {
+      kisLineText = "⚠️ " + kisLastError;
+      kisLineErr = true;
+    } else if (kisSummary && isFinite(Number(kisSummary.dncaTotAmt))) {
+      kisLineText = "예수금 " + fmt(Number(kisSummary.dncaTotAmt) || 0) + "원";
+      if (kisSummary.ts) kisLineText += " · " + fmtTimeKst(kisSummary.ts) + " 동기화";
+    }
+    if (kisLineText) {
+      const cashLine = document.createElement("div");
+      cashLine.className = "hm-kis-cash" + (kisLineErr ? " err" : "");
+      cashLine.id = "hmKisCash";
+      cashLine.textContent = kisLineText;
+      card.appendChild(cashLine);
+    }
 
     const tools = document.createElement("div");
     tools.className = "hm-tools-row";
@@ -4916,6 +5023,270 @@
       saveHoldings();
       if (activeTab === "holdings") renderGrid();
     }
+  };
+
+  // ---------- v2.0 한투 OpenAPI(실전 잔고 조회 전용) 연동 ----------
+  //   ※ App Key/App Secret/전체 계좌번호는 Kotlin이 폰 내부에만 암호화 저장한다.
+  //     JS는 마스킹된 계좌번호(예: 1234****-01)와 잔고 조회 결과만 주고받는다.
+  function loadKisSummary() {
+    try {
+      const raw = localStorage.getItem(LS_KIS_SUMMARY);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (!o || typeof o !== "object") return null;
+      return o;
+    } catch (_) { return null; }
+  }
+  function saveKisSummary() {
+    try {
+      if (kisSummary) localStorage.setItem(LS_KIS_SUMMARY, JSON.stringify(kisSummary));
+      else localStorage.removeItem(LS_KIS_SUMMARY);
+    } catch (_) {}
+  }
+  function parseBridgeJson(v) {
+    try { return typeof v === "string" ? JSON.parse(v) : v; } catch (_) { return null; }
+  }
+  function kisBridgeOk(name) {
+    return !!(window.AndroidBridge && typeof window.AndroidBridge[name] === "function");
+  }
+  function normalizeKisStatus(st) {
+    const o = (st && typeof st === "object") ? st : {};
+    return {
+      configured: !!o.configured,
+      canoMasked: String(o.canoMasked || ""),
+      hasToken: !!o.hasToken,
+      tokenExp: Number(o.tokenExp) || 0
+    };
+  }
+  function refreshKisStatus() {
+    if (!kisBridgeOk("getKisConfigStatus")) {
+      kisStatus = normalizeKisStatus(null);
+      updateKisUi();
+      return kisStatus;
+    }
+    let st = null;
+    try { st = parseBridgeJson(window.AndroidBridge.getKisConfigStatus()); } catch (_) { st = null; }
+    kisStatus = normalizeKisStatus(st);
+    updateKisUi();
+    return kisStatus;
+  }
+  function setKisMsg(msg, kind) {
+    const el = document.getElementById("kisMsg");
+    if (!el) return;
+    el.className = "hm-picked" + (kind ? " " + kind : "");
+    el.textContent = msg || "";
+  }
+  function updateKisUi() {
+    const badge = document.getElementById("kisStatusBadge");
+    if (badge) {
+      if (kisStatus.configured) {
+        badge.className = "kis-badge on";
+        badge.textContent = "연동됨 (" + (kisStatus.canoMasked || "****") + ")";
+      } else {
+        badge.className = "kis-badge off";
+        badge.textContent = "미연동";
+      }
+    }
+    const clearBtn = document.getElementById("kisClearBtn");
+    if (clearBtn) clearBtn.disabled = !kisStatus.configured;
+    const syncBtn = document.getElementById("kisSyncBtn");
+    if (syncBtn) {
+      syncBtn.disabled = !!kisSyncInFlight;
+      syncBtn.textContent = kisSyncInFlight ? "🔄 동기화 중…" : "🔄 잔고동기화";
+    }
+    const kEl = document.getElementById("kisAppKey");
+    if (kEl) kEl.placeholder = kisStatus.configured ? "저장됨 (변경할 때만 새로 입력)" : "KIS Developers App Key";
+    const sEl = document.getElementById("kisAppSecret");
+    if (sEl) sEl.placeholder = kisStatus.configured ? "저장됨 (변경할 때만 새로 입력)" : "KIS Developers App Secret";
+    const aEl = document.getElementById("kisAccount");
+    if (aEl) aEl.placeholder = kisStatus.configured ? "저장됨 (" + (kisStatus.canoMasked || "****") + ") — 변경할 때만 입력" : "예: 12345678-01";
+  }
+  function openKisModal() {
+    refreshKisStatus();
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setVal("kisAppKey", "");
+    setVal("kisAppSecret", "");
+    setVal("kisAccount", "");
+    setKisMsg("", "");
+    const b = document.getElementById("kisBackdrop");
+    if (b) b.classList.add("open");
+  }
+  function closeKisModal() {
+    const b = document.getElementById("kisBackdrop");
+    if (b) b.classList.remove("open");
+  }
+  function saveKisConfigFromModal() {
+    const appKey = String(document.getElementById("kisAppKey").value || "").trim();
+    const appSecret = String(document.getElementById("kisAppSecret").value || "").trim();
+    const acctRaw = String(document.getElementById("kisAccount").value || "").trim();
+    const account = acctRaw.replace(/[-\s]/g, "");   // 하이픈·공백 자동 제거
+    if (!kisStatus.configured) {
+      if (!appKey || !appSecret) { setKisMsg("App Key와 App Secret을 모두 입력해 줘", "err"); return false; }
+      if (!/^\d{10}$/.test(account)) { setKisMsg("계좌번호는 숫자 10자리(8+2, 예 12345678-01)로 입력해 줘", "err"); return false; }
+    } else {
+      if (acctRaw && !/^\d{10}$/.test(account)) { setKisMsg("계좌번호는 숫자 10자리(8+2, 예 12345678-01)로 입력해 줘", "err"); return false; }
+      if (!appKey && !appSecret && !acctRaw) { setKisMsg("변경할 값을 하나 이상 입력해 줘", "err"); return false; }
+      if ((appKey && !appSecret) || (!appKey && appSecret)) { setKisMsg("App Key와 App Secret은 함께 입력해 줘", "err"); return false; }
+    }
+    if (!kisBridgeOk("saveKisConfig")) { setKisMsg("한투 연동은 폰 앱에서만 설정할 수 있어", "err"); return false; }
+    let res = null;
+    try { res = parseBridgeJson(window.AndroidBridge.saveKisConfig(appKey, appSecret, account)); } catch (_) { res = null; }
+    if (!res) { setKisMsg("저장하지 못했어", "err"); return false; }
+    if (!res.ok) { setKisMsg(String(res.error || "저장하지 못했어"), "err"); return false; }
+    if (res.status) kisStatus = normalizeKisStatus(res.status);
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setVal("kisAppKey", "");
+    setVal("kisAppSecret", "");
+    setVal("kisAccount", "");
+    kisLastError = "";
+    updateKisUi();
+    setKisMsg("저장했어. 이제 '🔄 잔고동기화'를 눌러 줘", "ok");
+    if (activeTab === "holdings") renderGrid();
+    return true;
+  }
+  function clearKisConfigFromModal() {
+    if (!kisBridgeOk("clearKisConfig")) { setKisMsg("한투 연동은 폰 앱에서만 해제할 수 있어", "err"); return false; }
+    let res = null;
+    try { res = parseBridgeJson(window.AndroidBridge.clearKisConfig()); } catch (_) { res = null; }
+    kisStatus = normalizeKisStatus(res && res.status);
+    kisSummary = null;
+    kisLastError = "";
+    saveKisSummary();
+    updateKisUi();
+    setKisMsg("연동을 해제했어 (저장된 키·토큰 삭제)", "ok");
+    if (activeTab === "holdings") renderGrid();
+    return true;
+  }
+  function syncKisBalance() {
+    if (!kisBridgeOk("syncKisBalance")) return false;
+    if (kisSyncInFlight) return false;
+    refreshKisStatus();
+    if (!kisStatus.configured) {
+      openKisModal();
+      setKisMsg("먼저 한투 연동 설정을 저장해 줘", "err");
+      return false;
+    }
+    kisSyncInFlight = true;
+    kisLastError = "";
+    updateKisUi();
+    let ok = true;
+    try { window.AndroidBridge.syncKisBalance(); } catch (_) { ok = false; }
+    if (!ok) {
+      kisSyncInFlight = false;
+      kisLastError = "잔고 동기화 요청을 보내지 못했어";
+      updateKisUi();
+    }
+    if (activeTab === "holdings") renderGrid();
+    return ok;
+  }
+  function normKisItem(it) {
+    if (!it) return null;
+    const code = String(it.code || "").trim();
+    if (!/^[0-9A-Za-z]{6}$/.test(code)) return null;
+    const qty = Math.floor(Number(it.qty) || 0);
+    if (!(qty > 0)) return null;
+    return {
+      code: code,
+      name: String(it.name || code),
+      qty: qty,
+      avg: Number(it.avg) || 0,
+      price: Number(it.price) || 0,
+      rate: Number(it.rate) || 0,
+      evluAmt: Number(it.evluAmt) || 0,
+      pnlAmt: Number(it.pnlAmt) || 0,
+      pnlRt: Number(it.pnlRt) || 0
+    };
+  }
+  // 한투 실잔고 반영: 기존 목표가·손절가·합계 제외는 종목코드 기준으로 보존
+  function applyKisBalance(data) {
+    const rawItems = (data && Array.isArray(data.items)) ? data.items : [];
+    const items = rawItems.map(normKisItem).filter(Boolean);
+    const now = Date.now();
+    const next = [];
+    const seen = {};
+    items.forEach((it) => {
+      seen[it.code] = true;
+      const ex = holdings.find((h) => h.code === it.code);
+      if (ex) {
+        next.push({
+          id: ex.id,
+          code: it.code,
+          name: it.name || ex.name || it.code,
+          avg: it.avg > 0 ? it.avg : ex.avg,
+          qty: it.qty,
+          target: Number(ex.target) || 0,
+          stop: Number(ex.stop) || 0,
+          exclude: !!ex.exclude,
+          kis: true
+        });
+      } else {
+        next.push({
+          id: "h_" + it.code + "_" + now,
+          code: it.code,
+          name: it.name || it.code,
+          avg: it.avg > 0 ? it.avg : 0,
+          qty: it.qty,
+          target: 0,
+          stop: 0,
+          exclude: false,
+          kis: true
+        });
+      }
+    });
+    // 이전 한투 동기화 종목(kis:true)이 이번 잔고에 없으면 제거(전량 매도 등).
+    // 사용자가 직접 추가한 관심 종목(kis 플래그 없음)은 그대로 유지한다.
+    holdings.forEach((h) => {
+      if (seen[h.code]) return;
+      if (h.kis) return;
+      next.push(h);
+    });
+    holdings = next;
+    const s = (data && data.summary && typeof data.summary === "object") ? data.summary : null;
+    if (s) {
+      kisSummary = {
+        dncaTotAmt: Number(s.dncaTotAmt) || 0,
+        totEvluAmt: Number(s.totEvluAmt) || 0,
+        pchsAmtSmtlAmt: Number(s.pchsAmtSmtlAmt) || 0,
+        evluAmtSmtlAmt: Number(s.evluAmtSmtlAmt) || 0,
+        evluPflsSmtlAmt: Number(s.evluPflsSmtlAmt) || 0,
+        ts: Number(data.ts) || now
+      };
+      saveKisSummary();
+    }
+    // 한투 현재가로 우선 채워 두고, 이어서 네이버 실시간 시세로 갱신
+    items.forEach((it) => {
+      if (it.price > 0) {
+        holdingsPrices[it.code] = {
+          code: it.code, name: it.name, cp: it.price, rate: it.rate || 0,
+          op: 0, hi: 0, lo: 0, prev: 0, tv_eok: 0, session: "KIS"
+        };
+      }
+    });
+    holdingsPricesAt = Date.now();
+    saveHoldings();
+    return items.length;
+  }
+  // Called from MainActivity via webView.evaluateJavascript("window.onKisBalance(...)")
+  window.onKisBalance = function(payload) {
+    let d = null;
+    try { d = typeof payload === "string" ? JSON.parse(payload) : payload; } catch (_) { d = null; }
+    kisSyncInFlight = false;
+    if (d && d.ok) {
+      const n = applyKisBalance(d);
+      kisLastError = "";
+      updateKisUi();
+      const bd = document.getElementById("kisBackdrop");
+      if (bd && bd.classList.contains("open")) setKisMsg("동기화 완료 — 실잔고 " + n + "종목", "ok");
+      if (activeTab === "holdings") renderGrid();
+      refreshHoldings();
+      return true;
+    }
+    kisLastError = (d && d.error) ? String(d.error) : "잔고 동기화에 실패했어";
+    updateKisUi();
+    const bd = document.getElementById("kisBackdrop");
+    if (bd && bd.classList.contains("open")) setKisMsg(kisLastError, "err");
+    if (activeTab === "holdings") renderGrid();
+    return false;
   };
 
   // ---------- 뉴스·일정 ----------
@@ -5303,6 +5674,36 @@
     SCHEDULE_LINKS: SCHEDULE_LINKS
   };
 
+  window.__v20Api = {
+    getKisState: function() {
+      return {
+        status: kisStatus, summary: kisSummary, syncInFlight: kisSyncInFlight, lastError: kisLastError,
+        holdings: holdings, holdingsPrices: holdingsPrices
+      };
+    },
+    refreshKisStatus: refreshKisStatus,
+    openKisModal: openKisModal,
+    closeKisModal: closeKisModal,
+    saveKisConfigFromModal: saveKisConfigFromModal,
+    clearKisConfigFromModal: clearKisConfigFromModal,
+    syncKisBalance: syncKisBalance,
+    applyKisBalance: applyKisBalance,
+    normalizeKisStatus: normalizeKisStatus,
+    normKisItem: normKisItem
+  };
+
+  function initV20Kis() {
+    refreshKisStatus();
+    const wire = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+    wire("kisConfigBtn", "click", openKisModal);
+    wire("kisSyncBtn", "click", syncKisBalance);
+    wire("kisCloseX", "click", closeKisModal);
+    wire("kisCancelBtn", "click", closeKisModal);
+    wire("kisSaveBtn", "click", saveKisConfigFromModal);
+    wire("kisClearBtn", "click", clearKisConfigFromModal);
+    wire("kisBackdrop", "click", (e) => { if (e && e.target && e.target.id === "kisBackdrop") closeKisModal(); });
+  }
+
   function initV19Tabs() {
     holdings = loadHoldings();
     updateNewsChips();
@@ -5334,6 +5735,7 @@
     setInterval(checkHoldingsAutoTick, 5000);
     if (activeTab === "holdings") ensureHoldingsPrices();
     if (activeTab === "news") ensureNewsLoaded();
+    initV20Kis();
   }
 
   // ----- Loading / refresh -----

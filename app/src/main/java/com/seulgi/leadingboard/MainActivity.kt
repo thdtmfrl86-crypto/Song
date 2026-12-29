@@ -9,6 +9,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -21,6 +22,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -38,6 +42,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.security.KeyStore
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -50,6 +56,10 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -106,6 +116,11 @@ class MainActivity : AppCompatActivity() {
     // ----- v1.9 뉴스·일정(증시 캘린더) 캐시 -----
     @Volatile
     private var marketCalendarCache: Pair<Long, JSONObject>? = null
+
+    // ----- v2.0 한국투자증권 OpenAPI(KIS Developers) 실전 잔고 조회 전용 상태 -----
+    // 100% 조회 전용(Read-Only) — 주문 API·메서드는 구현하지 않는다.
+    // 자격증명·토큰은 Android Keystore AES-256-GCM 암호문으로만 비공개 SharedPreferences(kis_prefs)에 저장한다.
+    private val kisSyncInFlight = AtomicBoolean(false)
 
     private var testPlayer: MediaPlayer? = null
     private var fallbackRingtone: Ringtone? = null
@@ -502,6 +517,91 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
                 } catch (_: Exception) {
                     Toast.makeText(this@MainActivity, "링크를 열 수 없어", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        // ===== v2.0 한국투자증권(KIS Developers) 실전 잔고 조회 전용(Read-Only) 연동 =====
+        // 절대 원칙: App Key·App Secret·전체 계좌번호·access_token 평문을 JS/로그/에러에 내보내지 않는다.
+        // 주문 관련 기능(주문·정정·취소)은 존재하지 않으며 잔고 조회(TTTC8434R)만 수행한다.
+        @JavascriptInterface
+        fun getKisConfigStatus(): String = kisConfigStatusJson().toString()
+
+        // 자격증명 저장 — 계좌번호는 하이픈/공백 제거 후 숫자 10자리(8+2) 검증, 기존 토큰 초기화.
+        // App Key/Secret은 모달에서 다시 입력하지 않았으면 기존 저장값을 유지한다.
+        @JavascriptInterface
+        fun saveKisConfig(appKey: String, appSecret: String, account: String): String {
+            return try {
+                val existing = loadKisConfig()
+                val key = appKey.trim().ifEmpty { existing?.appKey ?: "" }
+                val secret = appSecret.trim().ifEmpty { existing?.appSecret ?: "" }
+                val acctRaw = kisNormalizeAccount(account)
+                val acct = if (acctRaw.isEmpty() && existing != null) existing.cano + existing.prdtCd else acctRaw
+                var err = ""
+                if (key.isEmpty() || secret.isEmpty()) {
+                    err = "App Key와 App Secret을 입력해 줘"
+                } else if (!acct.matches(Regex("^[0-9]{10}$"))) {
+                    err = "계좌번호는 숫자 10자리(8+2, 예 12345678-01)로 입력해 줘"
+                }
+                if (err.isNotEmpty()) {
+                    kisResult(false, err)
+                } else {
+                    kisPutSecure(KIS_PREF_APP_KEY, key)
+                    kisPutSecure(KIS_PREF_APP_SECRET, secret)
+                    kisPutSecure(KIS_PREF_CANO, acct)
+                    // 자격증명이 바뀌면 기존 토큰 캐시는 폐기한다
+                    kisPrefs().edit()
+                        .remove(KIS_PREF_TOKEN)
+                        .remove(KIS_PREF_TOKEN_EXP)
+                        .remove(KIS_PREF_TOKEN_ATTEMPT)
+                        .apply()
+                    kisResult(true, extra = JSONObject().apply { put("status", kisConfigStatusJson()) })
+                }
+            } catch (_: Exception) {
+                kisResult(false, "한투 연동 설정을 저장하지 못했어")
+            }
+        }
+
+        // 연동 해제 — 저장된 자격증명·토큰·암호화 키를 모두 삭제한다.
+        @JavascriptInterface
+        fun clearKisConfig(): String {
+            return try {
+                kisPrefs().edit().clear().apply()
+                try { kisKeyStore()?.deleteEntry(KIS_KEY_ALIAS) } catch (_: Exception) {}
+                kisResult(true, extra = JSONObject().apply { put("status", kisConfigStatusJson()) })
+            } catch (_: Exception) {
+                kisResult(false, "연동 해제에 실패했어")
+            }
+        }
+
+        // 잔고 동기화 — 백그라운드에서 토큰 확인/발급 → 주식잔고조회(최대 5페이지 연속조회) → window.onKisBalance(json)
+        @JavascriptInterface
+        fun syncKisBalance() {
+            val cfg = loadKisConfig()
+            if (cfg == null) {
+                postToJs("onKisBalance", JSONObject().apply {
+                    put("ok", false)
+                    put("needConfig", true)
+                    put("error", "한투 연동 설정을 먼저 저장해 줘")
+                })
+                return
+            }
+            if (!kisSyncInFlight.compareAndSet(false, true)) return
+            executor.execute {
+                try {
+                    postToJs("onKisBalance", fetchKisBalance(cfg))
+                } catch (e: KisApiException) {
+                    postToJs("onKisBalance", JSONObject().apply {
+                        put("ok", false)
+                        put("error", e.safeMessage)
+                    })
+                } catch (e: Exception) {
+                    postToJs("onKisBalance", JSONObject().apply {
+                        put("ok", false)
+                        put("error", "잔고 동기화 중 오류가 났어 (" + e.javaClass.simpleName + ")")
+                    })
+                } finally {
+                    kisSyncInFlight.set(false)
                 }
             }
         }
@@ -2213,6 +2313,404 @@ class MainActivity : AppCompatActivity() {
     }
 
     // =====================================================================
+    // v2.0 한국투자증권 OpenAPI(KIS Developers) 실전 잔고 조회 전용
+    //   - 토큰: POST /oauth2/tokenP (약 24시간 캐시, 만료 5분 전 자동 재발급, 1분당 1회 제한 회피)
+    //   - 잔고: GET /uapi/domestic-stock/v1/trading/inquire-balance (tr_id TTTC8434R, 최대 5페이지 연속조회)
+    //   - 주문 엔드포인트는 구현하지 않는다.
+    //   - 저장: Android Keystore AES-256-GCM 암호문 → 비공개 SharedPreferences(kis_prefs). 실패 시에만 MODE_PRIVATE fallback.
+    // =====================================================================
+    private class KisConfig(val appKey: String, val appSecret: String, val cano: String, val prdtCd: String)
+    private class KisApiException(val safeMessage: String) : Exception(safeMessage)
+    private class KisHttpResponse(val httpCode: Int, val body: JSONObject, val trCont: String)
+    private class KisHolding(var code: String, var name: String) {
+        var qty: Long = 0L
+        var costSum: Double = 0.0
+        var evluAmt: Long = 0L
+        var pnlAmt: Long = 0L
+        var price: Long = 0L
+        var rate: Double = 0.0
+        var pnlRtWeighted: Double = 0.0
+        var pnlRtWeight: Double = 0.0
+    }
+
+    private fun kisResult(ok: Boolean, error: String = "", extra: JSONObject? = null): String {
+        val o = JSONObject()
+        o.put("ok", ok)
+        if (!ok) o.put("error", error)
+        if (extra != null) {
+            val it = extra.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                o.put(k, extra.get(k))
+            }
+        }
+        return o.toString()
+    }
+
+    private fun kisPrefs(): SharedPreferences = getSharedPreferences(KIS_PREFS, MODE_PRIVATE)
+
+    private fun kisKeyStore(): KeyStore? = try {
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun kisSecretKey(create: Boolean): SecretKey? {
+        return try {
+            val ks = kisKeyStore() ?: return null
+            val existing = ks.getEntry(KIS_KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
+            if (existing != null) return existing.secretKey
+            if (!create) return null
+            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            gen.init(
+                KeyGenParameterSpec.Builder(
+                    KIS_KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
+            )
+            gen.generateKey()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // [1바이트 IV 길이][IV][암호문+인증태그] → Base64
+    private fun kisEncrypt(plain: String): String? {
+        if (plain.isEmpty()) return null
+        return try {
+            val key = kisSecretKey(true) ?: return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            val out = ByteArray(1 + iv.size + ct.size)
+            out[0] = iv.size.toByte()
+            System.arraycopy(iv, 0, out, 1, iv.size)
+            System.arraycopy(ct, 0, out, 1 + iv.size, ct.size)
+            Base64.encodeToString(out, Base64.NO_WRAP)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun kisDecrypt(enc: String?): String? {
+        if (enc.isNullOrEmpty()) return null
+        return try {
+            val key = kisSecretKey(false) ?: return null
+            val raw = Base64.decode(enc, Base64.NO_WRAP)
+            if (raw.size < 2) return null
+            val ivLen = raw[0].toInt() and 0xFF
+            if (ivLen <= 0 || raw.size <= 1 + ivLen) return null
+            val iv = raw.copyOfRange(1, 1 + ivLen)
+            val ct = raw.copyOfRange(1 + ivLen, raw.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // Keystore 암호화 저장(가능하면 항상 AES-GCM). Keystore를 못 쓰는 기기에서만 MODE_PRIVATE SharedPreferences에 그대로 저장.
+    private fun kisPutSecure(key: String, value: String) {
+        val enc = kisEncrypt(value)
+        val ed = kisPrefs().edit()
+        if (enc != null) {
+            ed.putString(key, enc)
+            ed.putBoolean(key + KIS_PREF_ENC_SUFFIX, true)
+        } else {
+            ed.putString(key, value)
+            ed.putBoolean(key + KIS_PREF_ENC_SUFFIX, false)
+        }
+        ed.apply()
+    }
+
+    private fun kisGetSecure(key: String): String? {
+        val p = kisPrefs()
+        val v = p.getString(key, null) ?: return null
+        return if (p.getBoolean(key + KIS_PREF_ENC_SUFFIX, true)) kisDecrypt(v) else v
+    }
+
+    private fun kisNormalizeAccount(raw: String): String = raw.trim().replace("-", "").replace(" ", "")
+
+    // 표시 전용 마스킹: 1234****-01 (전체 계좌번호는 JS로 내보내지 않는다)
+    private fun kisMaskAccount(acct10: String): String =
+        if (acct10.length == 10) acct10.substring(0, 4) + "****-" + acct10.substring(8, 10) else "****"
+
+    private fun kisScrubSecrets(msg: String, secrets: List<String>): String {
+        var out = msg
+        for (s in secrets) {
+            if (s.length >= 4) out = out.replace(s, "***")
+        }
+        return out
+    }
+
+    private fun loadKisConfig(): KisConfig? {
+        return try {
+            val k = kisGetSecure(KIS_PREF_APP_KEY)
+            val s = kisGetSecure(KIS_PREF_APP_SECRET)
+            val a = kisGetSecure(KIS_PREF_CANO)
+            if (k.isNullOrEmpty() || s.isNullOrEmpty() || a == null || !a.matches(Regex("^[0-9]{10}$"))) {
+                null
+            } else {
+                KisConfig(k, s, a.substring(0, 8), a.substring(8, 10))
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun kisConfigStatusJson(): JSONObject {
+        val cfg = loadKisConfig()
+        val exp = kisPrefs().getLong(KIS_PREF_TOKEN_EXP, 0L)
+        val tok = kisGetSecure(KIS_PREF_TOKEN)
+        val hasToken = !tok.isNullOrEmpty() && exp > System.currentTimeMillis()
+        return JSONObject().apply {
+            put("configured", cfg != null)
+            put("canoMasked", if (cfg != null) kisMaskAccount(cfg.cano + cfg.prdtCd) else "")
+            put("hasToken", hasToken)
+            put("tokenExp", if (hasToken) exp else 0L)
+        }
+    }
+
+    private fun kisPostJson(url: String, payload: JSONObject, timeoutMs: Int): KisHttpResponse {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.setRequestProperty("Accept", "application/json")
+            val bytes = payload.toString().toByteArray(Charsets.UTF_8)
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.outputStream.use { it.write(bytes) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            val body = try { JSONObject(text) } catch (_: Exception) { JSONObject() }
+            return KisHttpResponse(code, body, conn.getHeaderField("tr_cont") ?: "")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun kisGetJson(url: String, headers: Map<String, String>, timeoutMs: Int): KisHttpResponse {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("Accept", "application/json")
+            for ((k, v) in headers) {
+                if (v.isNotEmpty()) conn.setRequestProperty(k, v)
+            }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            val body = try { JSONObject(text) } catch (_: Exception) { JSONObject() }
+            return KisHttpResponse(code, body, conn.getHeaderField("tr_cont") ?: "")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun kisIssueToken(cfg: KisConfig): String {
+        val payload = JSONObject().apply {
+            put("grant_type", "client_credentials")
+            put("appkey", cfg.appKey)
+            put("appsecret", cfg.appSecret)
+        }
+        val res = kisPostJson(KIS_BASE + KIS_PATH_TOKEN, payload, 8000)
+        val tok = res.body.optString("access_token")
+        if (res.httpCode !in 200..299 || tok.isEmpty()) {
+            val mc = res.body.optString("msg_cd")
+            val msg1 = kisScrubSecrets(res.body.optString("msg1"), listOf(cfg.appKey, cfg.appSecret))
+            val safe = when {
+                mc == "EGW00133" -> "토큰 발급 요청이 잦아 (1분 1회 제한) — 잠시 후 다시 시도해 줘"
+                msg1.isNotEmpty() -> msg1
+                res.httpCode == 401 || res.httpCode == 403 -> "App Key/Secret 인증에 실패했어"
+                else -> "토큰 발급에 실패했어 (HTTP ${res.httpCode})"
+            }
+            throw KisApiException(safe)
+        }
+        val expiresIn = res.body.optLong("expires_in", 86400L)
+        val exp = System.currentTimeMillis() + expiresIn * 1000L
+        kisPutSecure(KIS_PREF_TOKEN, tok)
+        kisPrefs().edit().putLong(KIS_PREF_TOKEN_EXP, exp).apply()
+        return tok
+    }
+
+    private fun ensureKisToken(cfg: KisConfig): String {
+        val p = kisPrefs()
+        val now = System.currentTimeMillis()
+        val exp = p.getLong(KIS_PREF_TOKEN_EXP, 0L)
+        val cached = kisGetSecure(KIS_PREF_TOKEN)
+        // 만료 5분 전보다 여유가 있으면 캐시 토큰 사용
+        if (!cached.isNullOrEmpty() && exp > now + KIS_TOKEN_REFRESH_MARGIN_MS) return cached
+        // 유효기간은 남았는데 1분 이내 재시도라면 1분당 1회 발급 제한을 피해 기존 토큰을 그대로 쓴다
+        val lastTry = p.getLong(KIS_PREF_TOKEN_ATTEMPT, 0L)
+        if (!cached.isNullOrEmpty() && exp > now && now - lastTry < 65_000L) return cached
+        p.edit().putLong(KIS_PREF_TOKEN_ATTEMPT, now).apply()
+        return try {
+            kisIssueToken(cfg)
+        } catch (e: KisApiException) {
+            if (!cached.isNullOrEmpty() && exp > now) cached else throw e
+        }
+    }
+
+    // output1 한 페이지를 종목코드 기준으로 합산한다.
+    // 같은 종목이 현금+융자 등으로 2줄 이상 와도 수량 합산 + 가중평균 평단으로 묶는다.
+    private fun kisAccumulateHoldings(body: JSONObject, merged: MutableMap<String, KisHolding>) {
+        val arr = body.optJSONArray("output1") ?: return
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val code = optStr(o, "pdno").trim()
+            if (!code.matches(Regex("^[0-9A-Za-z]{6}$"))) continue
+            val qty = parseLong(o.opt("hldg_qty"), 0L)
+            if (qty <= 0L) continue
+            val avg = parseDouble(o.opt("pchs_avg_pric"), 0.0)
+            val price = parseLong(o.opt("prpr"), 0L)
+            val evluAmt = parseLong(o.opt("evlu_amt"), 0L)
+            val pnlAmt = parseLong(o.opt("evlu_pfls_amt"), 0L)
+            val pnlRt = parseDouble(o.opt("evlu_pfls_rt"), 0.0)
+            val rate = parseDouble(o.opt("fltt_rt"), 0.0)
+            val name = optStr(o, "prdt_name").trim()
+            val h = merged[code] ?: KisHolding(code, name).also { merged[code] = it }
+            if (name.isNotEmpty()) h.name = name
+            h.qty += qty
+            h.costSum += avg * qty.toDouble()
+            h.evluAmt += evluAmt
+            h.pnlAmt += pnlAmt
+            // 평가손익율(evlu_pfls_rt)은 같은 종목이 여러 줄이면 매입금액 가중평균으로 묶는다
+            val w = if (evluAmt - pnlAmt > 0L) (evluAmt - pnlAmt).toDouble() else avg * qty.toDouble()
+            h.pnlRtWeighted += pnlRt * w
+            h.pnlRtWeight += w
+            if (price > 0L) h.price = price
+            h.rate = rate
+        }
+    }
+
+    private fun kisBuildHoldingsArray(merged: Map<String, KisHolding>): JSONArray {
+        val arr = JSONArray()
+        for (h in merged.values) {
+            val avg = if (h.qty > 0L) h.costSum / h.qty.toDouble() else 0.0
+            val rt = if (h.pnlRtWeight > 0.0) h.pnlRtWeighted / h.pnlRtWeight
+                else if (h.costSum > 0.0) h.pnlAmt / h.costSum * 100.0 else 0.0
+            arr.put(JSONObject().apply {
+                put("code", h.code)
+                put("name", h.name.ifEmpty { h.code })
+                put("qty", h.qty)
+                put("avg", Math.round(avg).toLong())
+                put("avgRaw", round2(avg))
+                put("price", h.price)
+                put("evluAmt", h.evluAmt)
+                put("pnlAmt", h.pnlAmt)
+                put("pnlRt", round2(rt))
+                put("rate", round2(h.rate))
+            })
+        }
+        return arr
+    }
+
+    private fun kisParseSummary(body: JSONObject): JSONObject? {
+        val arr = body.optJSONArray("output2") ?: return null
+        if (arr.length() == 0) return null
+        val o = arr.optJSONObject(0) ?: return null
+        return JSONObject().apply {
+            put("dncaTotAmt", parseLong(o.opt("dnca_tot_amt"), 0L))
+            put("totEvluAmt", parseLong(o.opt("tot_evlu_amt"), 0L))
+            put("pchsAmtSmtlAmt", parseLong(o.opt("pchs_amt_smtl_amt"), 0L))
+            put("evluAmtSmtlAmt", parseLong(o.opt("evlu_amt_smtl_amt"), 0L))
+            put("evluPflsSmtlAmt", parseLong(o.opt("evlu_pfls_smtl_amt"), 0L))
+        }
+    }
+
+    // 연속조회: 응답 헤더 tr_cont가 F 또는 M일 때만 다음 페이지(ctx_area_fk100/nk100)로 이어 간다.
+    private fun kisNextCursor(body: JSONObject, trCont: String): Pair<String, String>? {
+        val t = trCont.trim().uppercase(Locale.ROOT)
+        if (t != "F" && t != "M") return null
+        val fk = optStr(body, "ctx_area_fk100").trim()
+        val nk = optStr(body, "ctx_area_nk100").trim()
+        if (fk.isEmpty() && nk.isEmpty()) return null
+        return fk to nk
+    }
+
+    private fun fetchKisBalance(cfg: KisConfig): JSONObject {
+        var token = ensureKisToken(cfg)
+        val secrets = mutableListOf(cfg.appKey, cfg.appSecret, cfg.cano + cfg.prdtCd, cfg.cano, token)
+        var fk = ""
+        var nk = ""
+        var trContReq = ""
+        val merged = LinkedHashMap<String, KisHolding>()
+        var summary: JSONObject? = null
+        var pages = 0
+        var tokenRetried = false
+        while (pages < KIS_MAX_PAGES) {
+            val url = KIS_BASE + KIS_PATH_BALANCE + "?" +
+                "CANO=" + URLEncoder.encode(cfg.cano, "UTF-8") +
+                "&ACNT_PRDT_CD=" + URLEncoder.encode(cfg.prdtCd, "UTF-8") +
+                "&AFHR_FLPR_YN=N&OFL_YN=&INQR_DVSN=02&UNPR_DVSN=01" +
+                "&FUND_STTL_ICLD_YN=N&FNCG_AMT_AUTO_RDPT_YN=N&PRCS_DVSN=00" +
+                "&CTX_AREA_FK100=" + URLEncoder.encode(fk, "UTF-8") +
+                "&CTX_AREA_NK100=" + URLEncoder.encode(nk, "UTF-8")
+            val headers = LinkedHashMap<String, String>()
+            headers["content-type"] = "application/json; charset=utf-8"
+            headers["authorization"] = "Bearer $token"
+            headers["appkey"] = cfg.appKey
+            headers["appsecret"] = cfg.appSecret
+            headers["tr_id"] = KIS_TR_ID_BALANCE
+            headers["custtype"] = "P"
+            if (trContReq.isNotEmpty()) headers["tr_cont"] = trContReq
+            val res = kisGetJson(url, headers, 10000)
+            val rt = res.body.optString("rt_cd")
+            if (rt != "0") {
+                val mc = res.body.optString("msg_cd")
+                val rawMsg = res.body.optString("msg1")
+                // 토큰 만료 응답이면 한 번만 재발급 후 같은 페이지 재시도
+                if ((mc == "EGW00123" || rawMsg.contains("만료")) && !tokenRetried) {
+                    tokenRetried = true
+                    kisPrefs().edit().remove(KIS_PREF_TOKEN).remove(KIS_PREF_TOKEN_EXP).apply()
+                    token = ensureKisToken(cfg)
+                    secrets.add(token)
+                    continue
+                }
+                val msg1 = kisScrubSecrets(rawMsg, secrets)
+                val safe = when {
+                    msg1.isNotEmpty() -> msg1
+                    res.httpCode !in 200..299 -> "잔고 조회에 실패했어 (HTTP ${res.httpCode})"
+                    mc.isNotEmpty() -> "잔고 조회에 실패했어 ($mc)"
+                    else -> "잔고 조회에 실패했어"
+                }
+                throw KisApiException(safe)
+            }
+            pages++
+            kisAccumulateHoldings(res.body, merged)
+            val s = kisParseSummary(res.body)
+            if (s != null) summary = s
+            val cursor = kisNextCursor(res.body, res.trCont)
+            if (cursor == null) break
+            fk = cursor.first
+            nk = cursor.second
+            trContReq = "N"
+        }
+        return JSONObject().apply {
+            put("ok", true)
+            put("ts", System.currentTimeMillis())
+            put("account", kisMaskAccount(cfg.cano + cfg.prdtCd))
+            put("items", kisBuildHoldingsArray(merged))
+            put("summary", summary ?: JSONObject())
+            put("pages", pages)
+        }
+    }
+
+    // =====================================================================
     // v1.9 뉴스·일정 · 보유·관심 보조
     // =====================================================================
     private fun postToJs(funcName: String, obj: JSONObject) {
@@ -2894,6 +3392,23 @@ class MainActivity : AppCompatActivity() {
         private const val CANDLE_MIN_BARS = 120
         private const val NEWS_PAGE_SIZE = 20
         private const val CALENDAR_CACHE_MS = 5L * 60 * 1000
+
+        // ----- v2.0 한국투자증권 OpenAPI (실전 잔고 조회 전용) -----
+        private const val KIS_PREFS = "kis_prefs"
+        private const val KIS_KEY_ALIAS = "leadingboard_kis_master_v1"
+        private const val KIS_BASE = "https://openapi.koreainvestment.com:9443"
+        private const val KIS_PATH_TOKEN = "/oauth2/tokenP"
+        private const val KIS_PATH_BALANCE = "/uapi/domestic-stock/v1/trading/inquire-balance"
+        private const val KIS_TR_ID_BALANCE = "TTTC8434R"
+        private const val KIS_MAX_PAGES = 5
+        private const val KIS_TOKEN_REFRESH_MARGIN_MS = 5L * 60 * 1000
+        private const val KIS_PREF_APP_KEY = "kis_app_key"
+        private const val KIS_PREF_APP_SECRET = "kis_app_secret"
+        private const val KIS_PREF_CANO = "kis_account"
+        private const val KIS_PREF_TOKEN = "kis_token"
+        private const val KIS_PREF_TOKEN_EXP = "kis_token_exp"
+        private const val KIS_PREF_TOKEN_ATTEMPT = "kis_token_attempt_at"
+        private const val KIS_PREF_ENC_SUFFIX = "_enc"
         private val RISK_KEYWORDS = listOf(
             "유상증자", "전환사채", "투자경고", "투자위험", "단기과열", "매매거래정지",
             "감자", "상장폐지", "불성실공시", "최대주주 변경", "최대주주변경"

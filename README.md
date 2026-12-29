@@ -75,6 +75,19 @@
   - 기존 v1.8.2 기능(존차트 일/주/분(VWAP)·네이버원본, 핵심 매매 타점 요약 4칸, 2번 차임벨, 시장 바, 포착 띠, 신호등, 일별 기록, 주기 5단계, 한투 4패키지, 조건식 3종, 뉴스 8건/공시 5건) 전부 유지.
   - 버전 `versionCode 15` / `versionName "1.9"`.
 
+- v2.0: **한국투자증권 공식 OpenAPI(KIS Developers) 실전 잔고 조회 전용(Read-Only) 연동 — 슬기님 전용**
+  - **보안 원칙**: App Key·App Secret·계좌번호·access_token은 코드/리소스/GitHub에 하드코딩하지 않는다. 사용자가 앱 안 `⚙️ 한투연동` 모달에서 직접 입력한 값만 폰 내부 **Android Keystore AES-256-GCM** 암호문으로 비공개 `SharedPreferences`(`kis_prefs`)에 저장한다(Keystore를 못 쓰는 기기에서만 `MODE_PRIVATE` fallback). JS·로그·에러 메시지에는 App Key/Secret/전체 계좌번호/토큰 평문을 절대 내보내지 않으며, 상태 응답에는 마스킹된 계좌번호(`1234****-01`)만 돌려준다. **주문 관련 API·메서드는 구현하지 않는다 — 100% 조회 전용(`TTTC8434R`).**
+  - **Kotlin (`MainActivity.kt`)**: 실전 도메인 `https://openapi.koreainvestment.com:9443`.
+    - 접근토큰: `POST /oauth2/tokenP` (`grant_type=client_credentials`, `appkey`, `appsecret`) → `access_token`을 암호화 캐시. 유효기간 약 24시간, **만료 5분 전 자동 재발급**, 1분당 1회 발급 제한(`EGW00133`) 회피 가드(65초 내 재시도 시 기존 유효 토큰 재사용, 실패 시에도 유효 캐시가 있으면 그 토큰 사용).
+    - 주식잔고조회: `GET /uapi/domestic-stock/v1/trading/inquire-balance` — Query `CANO`(앞8자리)·`ACNT_PRDT_CD`(뒤2자리)·`AFHR_FLPR_YN=N`·`OFL_YN=`·`INQR_DVSN=02`·`UNPR_DVSN=01`·`FUND_STTL_ICLD_YN=N`·`FNCG_AMT_AUTO_RDPT_YN=N`·`PRCS_DVSN=00`·`CTX_AREA_FK100`·`CTX_AREA_NK100`, Headers `authorization: Bearer {token}`·`appkey`·`appsecret`·`tr_id: TTTC8434R`·`custtype: P`(+ 이어보기 `tr_cont: N`). 응답 헤더 `tr_cont`가 `F`/`M`이면 본문 `ctx_area_fk100`/`ctx_area_nk100`으로 **최대 5페이지 연속조회**(요약 `output2`는 마지막 페이지 값으로 덮어씀). 토큰 만료 응답(`EGW00123`)은 1회 재발급 후 같은 페이지 재시도.
+    - `output1`에서 `pdno`·`prdt_name`·`hldg_qty`(>0만)·`pchs_avg_pric`·`prpr`·`evlu_amt`·`evlu_pfls_amt`·`evlu_pfls_rt`를 읽고, **같은 종목코드가 현금+융자 등으로 2줄 이상이면 수량 합산 + 가중평균 평단(원 단위) + 매입금액 가중 평가손익율**로 묶는다. `output2[0]`에서 `dnca_tot_amt`(예수금총금액)·`tot_evlu_amt`·`pchs_amt_smtl_amt`·`evlu_amt_smtl_amt`·`evlu_pfls_smtl_amt`를 읽는다.
+    - `@JavascriptInterface`: `getKisConfigStatus()` → `{configured, canoMasked, hasToken, tokenExp}` / `saveKisConfig(appKey, appSecret, account)` → 하이픈·공백 제거 후 숫자 10자리(8+2) 검증, 암호화 저장, 기존 토큰 폐기(설정된 상태에서는 비워 둔 Key/Secret/계좌는 기존 값 유지) / `clearKisConfig()` → 자격증명·토큰·Keystore 키 삭제 / `syncKisBalance()` → 백그라운드 스레드에서 토큰 확인·발급 → 잔고조회 → `window.onKisBalance(json)` 콜백(오류 메시지에서 비밀값 마스킹, `Log.*` 없음).
+  - **UI (`index.html` — `보유·관심` 탭)**: 툴바에 `⚙️ 한투연동`·`🔄 잔고동기화` 버튼 추가.
+    - `⚙️ 한투 연동 설정` 모달: 상태 배지(`미연동` / `연동됨 (1234****-01)`), `App Key`, `App Secret`(`type=password`), `계좌번호 (10자리, 하이픈 자동 제거)`, `저장` / `연동 해제` / `닫기`, 안내문 `100% 조회 전용(주문 불가) · 키는 이 폰 내부에만 암호화 저장되며 외부로 전송되지 않습니다.`
+    - `🔄 잔고동기화`: 한투 실잔고로 보유 목록 업데이트 — **기존 사용자의 `목표가 / 손절가 / 합계 제외` 체크는 종목코드 기준으로 보존**, 새 종목은 추가, 이전 한투 동기화 종목(`kis:true`) 중 잔고에서 사라진 종목(전량 매도 등)은 제거, 사용자가 직접 추가한 관심 종목은 유지. 상단 요약 카드에 **`예수금 {금액}원 · HH:MM 동기화`** 보조 줄 표시(`localStorage.leadingboard.kisSummary`에 캐시, 오류 시 ⚠️ 줄). 동기화 중에는 버튼 `🔄 동기화 중…` 비활성. 미연동 상태에서 누르면 설정 모달을 열어 안내.
+  - 기존 v1.9 기능(4탭·보유·관심 CRUD·일괄 가져오기/내보내기·뉴스·일정 60초 자동갱신/페이지네이션/일정 카드·존차트·VWAP 겹침 수정·타점 요약 4칸·2번 차임벨·신호등·일별 기록·주기 5단계·한투 열기·조건식 3종)은 그대로 유지.
+  - 버전 `versionCode 16` / `versionName "2.0"`.
+
 ## 로컬 빌드
 
 JDK 17 + Android SDK(compileSdk 34) + Gradle 8.7:
