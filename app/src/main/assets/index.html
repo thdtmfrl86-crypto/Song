@@ -694,6 +694,9 @@
     white-space: nowrap;
   }
   .ma-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 4px; }
+  /* v1.8.2 분봉 전용 VWAP 범례 (분봉일 때만 표시) */
+  .vwap-legend { color: #fb923c; font-weight: 800; margin-left: 4px; }
+  .vwap-legend[hidden] { display: none; }
   .radar-bar {
     display: flex;
     align-items: center;
@@ -720,6 +723,9 @@
   .radar-badge.yellow { color: #b45309; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
   .radar-badge.red { color: #dc2626; background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.55); }
   .radar-badge.blue { color: #2563eb; background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.55); }
+  /* v1.8.2 분봉 VWAP 위치 뱃지 (위 = 초록 강세 / 아래 = 파랑 약세) */
+  .radar-badge.vwap-up { color: #16a34a; background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.55); }
+  .radar-badge.vwap-down { color: #2563eb; background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.55); }
   .radar-meta { flex: 0 0 auto; color: var(--muted); font-variant-numeric: tabular-nums; }
   .radar-meta b { color: var(--text); font-weight: 800; }
   @media (prefers-color-scheme: dark) {
@@ -727,6 +733,8 @@
     .radar-badge.yellow { color: #fbbf24; }
     .radar-badge.red { color: #f87171; }
     .radar-badge.blue { color: #60a5fa; }
+    .radar-badge.vwap-up { color: #4ade80; }
+    .radar-badge.vwap-down { color: #60a5fa; }
   }
   .chart-hud {
     font-size: 10.5px;
@@ -814,6 +822,25 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* v1.8.2 분봉 전용 VWAP 1줄 배지 (타점 요약 헤더 바로 아래) */
+  .ts-vwap {
+    margin: -2px 0 8px;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: clamp(9px, 2.8vw, 11px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.3;
+  }
+  .ts-vwap[hidden] { display: none; }
+  .ts-vwap.up { color: #16a34a; background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.55); }
+  .ts-vwap.down { color: #2563eb; background: rgba(59, 130, 246, 0.12); border-color: rgba(59, 130, 246, 0.55); }
+  .ts-vwap .vw-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #fb923c; margin-right: 4px; }
   .ts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .ts-card {
     min-width: 0;
@@ -1460,6 +1487,7 @@
             <i class="ma-dot" style="background:#22c55e"></i>60
             <i class="ma-dot" style="background:#94a3b8"></i>120
           </span>
+          <span class="ma-legend vwap-legend" id="shVwapLegend" hidden><i class="ma-dot" style="background:#fb923c"></i>VWAP</span>
         </div>
         <div class="radar-bar" id="shRadarBar" aria-label="매매 존 레이더" hidden></div>
         <div class="chart-hud" id="shChartHud" aria-label="선택 봉 정보" hidden></div>
@@ -1481,6 +1509,7 @@
           <span class="ts-title" id="shTsTitle">핵심 매매 타점 요약 (일봉 기준)</span>
           <span class="ts-base" id="shTsBase">현재가 -원 기준</span>
         </div>
+        <div class="ts-vwap" id="shTsVwap" hidden></div>
         <div class="ts-grid">
           <div class="ts-card ts-buy1">
             <div class="ts-label"><i class="ts-dot"></i><span>1차 매수존 (눌림목)</span></div>
@@ -2459,7 +2488,8 @@
       const kind = tf || "day";
       const okDate = kind === "min" ? d.length >= 12 : d.length === 8;
       if (!okDate) continue;
-      out.push({ d: d, o: o, h: h, l: l, c: c, v: isFinite(v) && v > 0 ? v : 0 });
+      const vwRaw = (b.vw == null || b.vw === "") ? NaN : Number(b.vw);
+      out.push({ d: d, o: o, h: h, l: l, c: c, v: isFinite(v) && v > 0 ? v : 0, vw: isFinite(vwRaw) && vwRaw > 0 ? vwRaw : null });
     }
     out.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
     return out;
@@ -2475,6 +2505,7 @@
       zones: { pullback: null, fib: null },
       prevHigh: null, prevHighIdx: -1, stopRef: null, fib382: null, fib50: null,
       signals: [], radar: null, last: null, ma5GapPct: null,
+      vwap: null, vwapDiffPct: null, vwapAbove: null, vwSeries: null,
     };
     if (n < 2) return model;
 
@@ -2549,6 +2580,39 @@
     if (model.zones.fib) zs.push({ key: "fib", name: "38.2~50% 존", top: model.zones.fib.top, bottom: model.zones.fib.bottom });
     model.radar = evalRadarZone(close, zs);
 
+    // v1.8.2 분봉 전용: 당일 누적 VWAP — Kotlin(loadMinuteCandles)이 각 봉 `vw`에 담아 내려준 값(09:00~그 봉).
+    // 없으면(구 캐시·테스트) 표시 봉의 분당 거래량으로 누적 재계산한다.
+    if (kind === "min") {
+      const series = new Array(n).fill(null);
+      let anyVw = false;
+      for (let k = 0; k < n; k++) {
+        const raw = arr[k] ? arr[k].vw : null;
+        const x = (raw == null || raw === "") ? NaN : Number(raw);
+        if (isFinite(x) && x > 0) { series[k] = x; anyVw = true; }
+      }
+      if (!anyVw) {
+        let cumPV = 0, cumV = 0;
+        for (let k = 0; k < n; k++) {
+          const bk = arr[k];
+          const dv = Number(bk.v) || 0;
+          const tp = (Number(bk.h) + Number(bk.l) + Number(bk.c)) / 3;
+          cumPV += tp * dv;
+          cumV += dv;
+          series[k] = cumV > 0 ? cumPV / cumV : Number(bk.c);
+        }
+      }
+      let lastVw = null;
+      for (let k = n - 1; k >= 0; k--) {
+        if (series[k] != null && isFinite(series[k])) { lastVw = series[k]; break; }
+      }
+      if (lastVw != null && lastVw > 0) {
+        model.vwSeries = series;
+        model.vwap = lastVw;
+        model.vwapDiffPct = ((close - lastVw) / lastVw) * 100;
+        model.vwapAbove = close >= lastVw;
+      }
+    }
+
     if (m5 != null && m5 > 0) model.ma5GapPct = ((close - m5) / m5) * 100;
     model.ok = true;
     return model;
@@ -2604,6 +2668,20 @@
     return s;
   }
 
+  // v1.8.2 분봉 VWAP 뱃지 문구/색 (레이더 뱃지 줄 + 타점 요약 1줄 배지 공용)
+  function vwapBadgeInfo(model) {
+    if (!model || model.tf !== "min" || model.vwap == null || !(model.vwap > 0)) return null;
+    const above = model.vwapAbove !== false;
+    let r = Math.round((Number(model.vwapDiffPct) || 0) * 10) / 10;
+    if (r === 0) r = 0; // -0.0 방지
+    const pctStr = (r >= 0 ? "+" : "") + r.toFixed(1) + "%";
+    return {
+      above: above,
+      cls: above ? "vwap-up" : "vwap-down",
+      text: "VWAP " + fmtPrice(model.vwap) + " (" + (above ? "위 " : "아래 ") + pctStr + " · " + (above ? "강세" : "약세") + ")",
+    };
+  }
+
   function renderRadarBar(model) {
     const el = document.getElementById("shRadarBar");
     if (!el) return;
@@ -2611,6 +2689,10 @@
     const r = model.radar;
     const parts = [];
     parts.push('<span class="radar-badge ' + r.cls + '">' + r.emoji + " " + escHtml(r.label) + "</span>");
+    const vbi = vwapBadgeInfo(model);
+    if (vbi) {
+      parts.push('<span class="radar-badge ' + vbi.cls + '">' + escHtml(vbi.text) + "</span>");
+    }
     if (model.ma5GapPct != null) {
       const g = model.ma5GapPct;
       parts.push('<span class="radar-meta">MA5 이격 <b>' + (g > 0 ? "+" : "") + g.toFixed(1) + '%</b> <span>(' + (100 + g).toFixed(1) + ')</span></span>');
@@ -2805,6 +2887,20 @@
     if (titleEl) titleEl.textContent = "핵심 매매 타점 요약 (" + tfLabel + " 기준)";
     if (baseEl) baseEl.textContent = price > 0 ? ("현재가 " + fmtPrice(price) + "원 기준") : "현재가 -원 기준";
 
+    // v1.8.2: 분봉일 때만 VWAP 1줄 배지 (일봉·주봉은 숨김)
+    const vwEl = document.getElementById("shTsVwap");
+    if (vwEl) {
+      const vbi = vwapBadgeInfo(model);
+      if (vbi) {
+        vwEl.className = "ts-vwap " + (vbi.above ? "up" : "down");
+        vwEl.innerHTML = '<i class="vw-dot"></i>' + escHtml(vbi.text);
+        vwEl.hidden = false;
+      } else {
+        vwEl.hidden = true;
+        vwEl.innerHTML = "";
+      }
+    }
+
     const pb = model.zones ? model.zones.pullback : null;
     const buy1 = (pb && pb.top != null && pb.bottom != null)
       ? fmtPrice(pb.bottom) + " ~ " + fmtPrice(pb.top) + "원" : "-";
@@ -2863,10 +2959,18 @@
     const volH = Math.max(1, volBottom - volTop);
 
     let pMin = Infinity, pMax = -Infinity;
+    const vwSeries = (model.tf === "min" && model.vwSeries) ? model.vwSeries : null;
     for (let di = 0; di < n; di++) {
       const h = Number(bars[di].h), l = Number(bars[di].l);
       if (h > pMax) pMax = h;
       if (l < pMin) pMin = l;
+      if (vwSeries) {
+        const vwv = vwSeries[start + di];
+        if (vwv != null && isFinite(vwv)) {
+          if (vwv > pMax) pMax = vwv;
+          if (vwv < pMin) pMin = vwv;
+        }
+      }
     }
     if (!isFinite(pMin) || !isFinite(pMax)) { pMin = 1; pMax = 2; }
     if (pMax <= pMin) pMax = pMin + 1;
@@ -2982,6 +3086,22 @@
       ctx.stroke();
     }
 
+    // v1.8.2 분봉 전용: 당일 누적 VWAP 선 (굵고 선명한 주황)
+    if (vwSeries) {
+      ctx.strokeStyle = "#fb923c";
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      let vStarted = false;
+      for (let di = 0; di < n; di++) {
+        const v = vwSeries[start + di];
+        if (v == null || !isFinite(v)) { vStarted = false; continue; }
+        const x = xOf(di), y = yOf(v);
+        if (!vStarted) { ctx.moveTo(x, y); vStarted = true; } else { ctx.lineTo(x, y); }
+      }
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+
     function chipLabel(text, x, y, color, align) {
       ctx.font = "9px -apple-system, sans-serif";
       ctx.textBaseline = "middle";
@@ -3063,6 +3183,24 @@
     }
     ctx.restore();
 
+    // v1.8.2 분봉 전용: 오른쪽 가격 축에 작은 VWAP 라벨 (주황 배경 2줄: VWAP / 가격)
+    if (vwSeries && model.vwap != null && model.vwap > 0) {
+      const vy = Math.max(priceTop + 11, Math.min(priceBottom - 11, yOf(model.vwap)));
+      ctx.fillStyle = "rgba(251,146,60,0.22)";
+      ctx.fillRect(PAD_L + plotW + 1, vy - 12, PAD_R - 4, 24);
+      ctx.fillStyle = "#fdba74";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.font = "700 7px -apple-system, sans-serif";
+      ctx.fillText("VWAP", PAD_L + plotW + 4, vy - 5);
+      ctx.font = "800 8.5px -apple-system, sans-serif";
+      ctx.fillText(fmtPrice(model.vwap), PAD_L + plotW + 4, vy + 5);
+      ctx.strokeStyle = "#fb923c";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(PAD_L + plotW, vy); ctx.lineTo(PAD_L + plotW + 1, vy); ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+
     // 날짜 축 라벨
     ctx.font = "9px -apple-system, sans-serif";
     ctx.textBaseline = "middle";
@@ -3143,6 +3281,8 @@
   function renderZoneChart() {
     if (sheetChartMode === "naver") return;
     const tf = CHART_TF[sheetChartMode] || "day";
+    const vwLegend = document.getElementById("shVwapLegend");
+    if (vwLegend) vwLegend.hidden = (tf !== "min");
     const code = sheetChartCode;
     const wrap = document.getElementById("shZoneWrap");
     const msg = document.getElementById("shZoneMsg");
@@ -3272,6 +3412,7 @@
     fmtBarDate: fmtBarDate,
     renderTargetSummary: renderTargetSummary,
     fmtTargetPct: fmtTargetPct,
+    vwapBadgeInfo: vwapBadgeInfo,
     getModel: function() { return sheetChartModel; },
     getState: function() { return { mode: sheetChartMode, naverType: sheetNaverType, zoneOn: sheetZoneOn, crossIdx: sheetCrossIdx, geom: sheetChartGeom }; }
   };

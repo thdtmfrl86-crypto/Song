@@ -235,6 +235,11 @@ class MainActivity : AppCompatActivity() {
                         put("tf", t)
                         put("ts", System.currentTimeMillis())
                         put("bars", bars)
+                        // v1.8.2: 분봉은 당일 누적 VWAP(마지막 봉 기준)를 응답 루트에도 함께 내려준다
+                        if (t == "min" && bars.length() > 0) {
+                            val lastBar = bars.optJSONObject(bars.length() - 1)
+                            if (lastBar != null && lastBar.has("vw")) put("vwap", lastBar.optDouble("vw", 0.0))
+                        }
                         if (bars.length() == 0) put("error", "empty")
                     }
                     if (bars.length() > 0) candleCache[key] = CandleCache(System.currentTimeMillis(), obj)
@@ -1882,12 +1887,18 @@ class MainActivity : AppCompatActivity() {
         return parseFchartItemBars(xml)
     }
 
+    // v1.8.2: 분봉 응답을 당일 09:00~최신 전체 순회하며 당일 누적 VWAP 을 계산해 최신 120봉의 각 봉에 `vw` 로 담는다.
+    //   tp = (h + l + c) / 3, cumPV += tp * dv, cumV += dv, vwap = cumV > 0 ? cumPV / cumV : c
+    //   ※ 이 API 의 accumulatedTradingVolume 은 '그 분 1분간 거래량' 이다(당일 합 == 일봉 거래량, 09:00 837,506 → 09:01 240,742 로 감소).
+    //     그래서 기본은 dv = vol_i 그대로. 같은 날짜 안에서 한 번도 줄지 않는(단조 증가) 응답일 때만 누적 거래량으로 보고
+    //     dv = max(0, vol_i - vol_{i-1}) 차분을 쓰며 날짜가 바뀌면 초기화한다.
     private fun loadMinuteCandles(code: String): JSONArray {
         val arr = fetchJsonArray("https://api.stock.naver.com/chart/domestic/item/$code/minute", 8000)
         val n = arr.length()
-        val from = max(0, n - CANDLE_MIN_BARS)
-        val bars = JSONArray()
-        for (i in from until n) {
+        val all = JSONArray()
+        val dates = ArrayList<String>()
+        val vols = ArrayList<Long>()
+        for (i in 0 until n) {
             val o = arr.optJSONObject(i) ?: continue
             val dt = optStr(o, "localDateTime") // "20261229090000" (YYYYMMDDHHmmss)
             if (dt.length < 12) continue
@@ -1896,12 +1907,60 @@ class MainActivity : AppCompatActivity() {
             val lo = parseDouble(o.opt("lowPrice"), 0.0)
             val cp = parseDouble(o.opt("currentPrice"), 0.0)
             if (cp <= 0.0 || hi <= 0.0 || lo <= 0.0) continue
-            bars.put(JSONObject().apply {
+            val vol = max(0L, parseLong(o.opt("accumulatedTradingVolume"), 0L))
+            all.put(JSONObject().apply {
                 put("d", dt.substring(0, 12))
                 put("o", round2(op)); put("h", round2(hi)); put("l", round2(lo)); put("c", round2(cp))
-                put("v", max(0L, parseLong(o.opt("accumulatedTradingVolume"), 0L)))
+                put("v", vol)
             })
+            dates.add(dt.substring(0, 8))
+            vols.add(vol)
         }
+        val m = all.length()
+        // 응답 거래량이 누적인지 판별: 같은 날짜 안에서 한 번이라도 줄어들면 '분당 거래량' → 거래량 그대로 사용
+        var sameDayPairs = 0
+        var decreases = 0
+        for (k in 1 until m) {
+            if (dates[k] == dates[k - 1]) {
+                sameDayPairs++
+                if (vols[k] < vols[k - 1]) decreases++
+            }
+        }
+        val cumulative = sameDayPairs > 0 && decreases == 0
+
+        // 당일 전체(09:00 ~ 최신) 누적 VWAP
+        var cumPV = 0.0
+        var cumV = 0.0
+        var prevDate = ""
+        var prevVol = 0L
+        for (k in 0 until m) {
+            val b = all.getJSONObject(k)
+            val v = vols[k]
+            // 날짜가 바뀌면 그날의 누적 VWAP을 새로 시작한다(거래량 차분 기준선도 초기화)
+            if (dates[k] != prevDate) {
+                prevDate = dates[k]
+                prevVol = 0L
+                cumPV = 0.0
+                cumV = 0.0
+            }
+            val dv: Long = if (cumulative) {
+                val d = max(0L, v - prevVol)
+                prevVol = v
+                d
+            } else {
+                v
+            }
+            val tp = (b.optDouble("h", 0.0) + b.optDouble("l", 0.0) + b.optDouble("c", 0.0)) / 3.0
+            cumPV += tp * dv.toDouble()
+            cumV += dv.toDouble()
+            val vw = if (cumV > 0.0) cumPV / cumV else b.optDouble("c", 0.0)
+            b.put("vw", Math.round(vw * 10.0) / 10.0)
+        }
+
+        // 최신 120봉만 반환 (각 봉 vw = 그 시각까지의 당일 누적 VWAP)
+        val from = max(0, m - CANDLE_MIN_BARS)
+        val bars = JSONArray()
+        for (k in from until m) bars.put(all.getJSONObject(k))
         return bars
     }
 
