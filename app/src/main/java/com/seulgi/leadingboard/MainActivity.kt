@@ -1006,7 +1006,7 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
         }
-        // 신MTS(com.truefriend.neosmartareana) → 구 한투 스마트(com.truefriend.smart) 순서로 시도
+        // 실제 구글플레이 한국투자증권 패키지 순서대로 시도: 신MTS(한투) → eFriend Smart → 레거시
         for (pkg in KOREA_INVEST_PACKAGES) {
             val launch = packageManager.getLaunchIntentForPackage(pkg) ?: continue
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1016,12 +1016,12 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
         }
-        // 둘 다 없으면 플레이스토어 설치 페이지로 안내
+        // 없으면 플레이스토어 설치 페이지로 안내
         try {
             startActivity(
                 Intent(
                     Intent.ACTION_VIEW,
-                    Uri.parse("market://details?id=com.truefriend.neosmartareana")
+                    Uri.parse("market://details?id=com.truefriend.neosmartarenewal")
                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             )
             Toast.makeText(this, "한국투자증권 앱 설치 후 다시 눌러 주세요", Toast.LENGTH_LONG).show()
@@ -1555,6 +1555,8 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_POST_NOTIFICATIONS = 1402
         private const val TEST_NOTIF_ID = 1403
         private val KOREA_INVEST_PACKAGES = listOf(
+            "com.truefriend.neosmartarenewal",
+            "com.truefriend.smartnewa",
             "com.truefriend.neosmartareana",
             "com.truefriend.smart"
         )

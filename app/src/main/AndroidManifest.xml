@@ -8,6 +8,8 @@
 
     <!-- v1.6 한국투자증권 앱 바로 열기 (Android 11+ 패키지 가시성) -->
     <queries>
+        <package android:name="com.truefriend.neosmartarenewal" />
+        <package android:name="com.truefriend.smartnewa" />
         <package android:name="com.truefriend.neosmartareana" />
         <package android:name="com.truefriend.smart" />
     </queries>
