@@ -97,6 +97,12 @@ class MainActivity : AppCompatActivity() {
     // ----- v1.7.1 종목 상세 뉴스(최대 8건) · 공시(최대 5건) 실시간 조회 캐시 -----
     private val stockInfoCache = ConcurrentHashMap<String, StockInfo>()
     private val stockInfoInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    // ----- v1.8 자체 캔들 차트(매매 존) 데이터 캐시 — 일·주봉 5분 / 분봉 30초 -----
+    private class CandleCache(val ts: Long, val json: JSONObject)
+    private val candleCache = ConcurrentHashMap<String, CandleCache>()
+    private val candleInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     private var testPlayer: MediaPlayer? = null
     private var fallbackRingtone: Ringtone? = null
 
@@ -190,6 +196,57 @@ class MainActivity : AppCompatActivity() {
                     })
                 } finally {
                     stockInfoInFlight.remove(c)
+                }
+            }
+        }
+
+        // v1.8 자체 캔들 차트 + '매매 존' 원시 캔들 데이터 브리지.
+        // tf: "day"(일봉) | "week"(주봉) | "min"(분봉). 캐시(일·주 5분 / 분 30초) 히트 시 즉시,
+        // 아니면 백그라운드 스레드에서 네이버 공개 차트 API 를 조회해 window.onCandles(json) 로 돌려준다.
+        @JavascriptInterface
+        fun fetchCandles(code: String, tf: String) {
+            val c = code.trim()
+            val t = when (tf.trim().lowercase(Locale.ROOT)) {
+                "week", "w" -> "week"
+                "min", "minute", "m" -> "min"
+                else -> "day"
+            }
+            if (c.isEmpty() || !c.matches(Regex("^[0-9A-Za-z]{6}$"))) {
+                postCandles(JSONObject().apply {
+                    put("code", c); put("tf", t); put("error", "invalid code"); put("bars", JSONArray())
+                })
+                return
+            }
+            val key = "$c|$t"
+            val now = System.currentTimeMillis()
+            val ttl = if (t == "min") CANDLE_MIN_CACHE_MS else CANDLE_DAY_CACHE_MS
+            val cached = candleCache[key]
+            if (cached != null && now - cached.ts < ttl) {
+                postCandles(cached.json)
+                return
+            }
+            // 같은 종목·주기 요청이 이미 진행 중이면 그 결과 콜백으로 충분하다
+            if (!candleInFlight.add(key)) return
+            executor.execute {
+                try {
+                    val bars = if (t == "min") loadMinuteCandles(c) else loadFchartCandles(c, t)
+                    val obj = JSONObject().apply {
+                        put("code", c)
+                        put("tf", t)
+                        put("ts", System.currentTimeMillis())
+                        put("bars", bars)
+                        if (bars.length() == 0) put("error", "empty")
+                    }
+                    if (bars.length() > 0) candleCache[key] = CandleCache(System.currentTimeMillis(), obj)
+                    postCandles(obj)
+                } catch (e: Exception) {
+                    postCandles(JSONObject().apply {
+                        put("code", c); put("tf", t)
+                        put("error", e.message ?: e.javaClass.simpleName)
+                        put("bars", JSONArray())
+                    })
+                } finally {
+                    candleInFlight.remove(key)
                 }
             }
         }
@@ -1792,6 +1849,74 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ----- v1.8 자체 캔들 차트 + '매매 존' 원시 캔들 데이터 -----
+    // 일봉·주봉: 네이버 공식 공개 fchart XML — "<item data=\"YYYYMMDD|O|H|L|C|V\" />"
+    //   · MA120(120봉)까지 그리려고 200봉을 조회한다(화면에는 최근 80봉만 표시).
+    //   · 응답 헤더는 EUC-KR 이지만 item data 는 ASCII 숫자뿐이라 UTF-8 로 읽어도 파싱에 문제 없다.
+    // 분봉: api.stock.naver.com/chart/domestic/item/{code}/minute (JSON, 당일 1분봉 전체) → 최신 120봉
+    private val fchartItemRegex = Regex("<item\\s+data=\"([^\"]+)\"")
+
+    private fun parseFchartItemBars(xml: String): JSONArray {
+        val bars = JSONArray()
+        for (m in fchartItemRegex.findAll(xml)) {
+            val p = m.groupValues[1].split("|")
+            if (p.size < 6) continue
+            val d = p[0].trim()
+            if (d.length != 8) continue
+            val o = p[1].toLongOrNull() ?: continue
+            val h = p[2].toLongOrNull() ?: continue
+            val l = p[3].toLongOrNull() ?: continue
+            val c = p[4].toLongOrNull() ?: continue
+            val v = p[5].toLongOrNull() ?: 0L
+            if (c <= 0L || h <= 0L || l <= 0L || h < l) continue
+            bars.put(JSONObject().apply {
+                put("d", d); put("o", o); put("h", h); put("l", l); put("c", c); put("v", max(0L, v))
+            })
+        }
+        return bars
+    }
+
+    private fun loadFchartCandles(code: String, tf: String): JSONArray {
+        val url = "https://fchart.stock.naver.com/sise.nhn?symbol=$code&timeframe=$tf&count=$CANDLE_DAY_COUNT&requestType=0"
+        val xml = fetchText(url, 8000, 512 * 1024)
+        return parseFchartItemBars(xml)
+    }
+
+    private fun loadMinuteCandles(code: String): JSONArray {
+        val arr = fetchJsonArray("https://api.stock.naver.com/chart/domestic/item/$code/minute", 8000)
+        val n = arr.length()
+        val from = max(0, n - CANDLE_MIN_BARS)
+        val bars = JSONArray()
+        for (i in from until n) {
+            val o = arr.optJSONObject(i) ?: continue
+            val dt = optStr(o, "localDateTime") // "20261229090000" (YYYYMMDDHHmmss)
+            if (dt.length < 12) continue
+            val op = parseDouble(o.opt("openPrice"), 0.0)
+            val hi = parseDouble(o.opt("highPrice"), 0.0)
+            val lo = parseDouble(o.opt("lowPrice"), 0.0)
+            val cp = parseDouble(o.opt("currentPrice"), 0.0)
+            if (cp <= 0.0 || hi <= 0.0 || lo <= 0.0) continue
+            bars.put(JSONObject().apply {
+                put("d", dt.substring(0, 12))
+                put("o", round2(op)); put("h", round2(hi)); put("l", round2(lo)); put("c", round2(cp))
+                put("v", max(0L, parseLong(o.opt("accumulatedTradingVolume"), 0L)))
+            })
+        }
+        return bars
+    }
+
+    private fun postCandles(obj: JSONObject) {
+        val quoted = JSONObject.quote(obj.toString())
+        runOnUiThread {
+            if (!isDestroyed && ::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.onCandles && window.onCandles($quoted);",
+                    null
+                )
+            }
+        }
+    }
+
     // 포착 종목만 소수 호출 + 15분 캐시. 공시: m.stock.naver.com/api/stock/{code}/disclosure (JSONArray)
     // 뉴스: api.stock.naver.com/news/stock/{code}?page=1&pageSize=10 (JSONArray of groups{items})
     private fun fetchRiskInfo(codes: List<String>): HashMap<String, RiskInfo> {
@@ -2260,6 +2385,10 @@ class MainActivity : AppCompatActivity() {
         private const val RISK_CACHE_MS = 15L * 60 * 1000
         private const val INVESTOR_CACHE_MS = 5L * 60 * 1000
         private const val STOCK_INFO_CACHE_MS = 60L * 1000
+        private const val CANDLE_DAY_CACHE_MS = 5L * 60 * 1000
+        private const val CANDLE_MIN_CACHE_MS = 30L * 1000
+        private const val CANDLE_DAY_COUNT = 200
+        private const val CANDLE_MIN_BARS = 120
         private val RISK_KEYWORDS = listOf(
             "유상증자", "전환사채", "투자경고", "투자위험", "단기과열", "매매거래정지",
             "감자", "상장폐지", "불성실공시", "최대주주 변경", "최대주주변경"
