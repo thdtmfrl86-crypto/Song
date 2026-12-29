@@ -103,6 +103,10 @@ class MainActivity : AppCompatActivity() {
     private val candleCache = ConcurrentHashMap<String, CandleCache>()
     private val candleInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    // ----- v1.9 뉴스·일정(증시 캘린더) 캐시 -----
+    @Volatile
+    private var marketCalendarCache: Pair<Long, JSONObject>? = null
+
     private var testPlayer: MediaPlayer? = null
     private var fallbackRingtone: Ringtone? = null
 
@@ -253,6 +257,238 @@ class MainActivity : AppCompatActivity() {
                 } finally {
                     candleInFlight.remove(key)
                 }
+            }
+        }
+
+        // v1.9 보유·관심: 저장된 종목코드 목록의 실시간 시세를 배치 조회해 window.onHoldingsPrices(json)로 돌려준다.
+        @JavascriptInterface
+        fun fetchHoldingsPrices(codesCsv: String) {
+            val codes = parseCodeList(codesCsv)
+            if (codes.isEmpty()) {
+                postToJs("onHoldingsPrices", JSONObject().apply { put("datas", JSONObject()) })
+                return
+            }
+            executor.execute {
+                val out = JSONObject()
+                try {
+                    for (chunk in codes.chunked(50)) {
+                        val rt = fetchJson(
+                            "https://polling.finance.naver.com/api/realtime/domestic/stock/${chunk.joinToString(",")}",
+                            6000
+                        )
+                        val datas = rt.optJSONArray("datas") ?: JSONArray()
+                        for (i in 0 until datas.length()) {
+                            val item = datas.optJSONObject(i) ?: continue
+                            val code = optStr(item, "itemCode")
+                            if (code.isEmpty()) continue
+                            var cp = parseLong(item.opt("closePrice"), 0L)
+                            if (cp <= 0L) continue
+                            val op = parseLong(item.opt("openPrice"), cp)
+                            var hi = parseLong(item.opt("highPrice"), cp)
+                            var lo = parseLong(item.opt("lowPrice"), cp)
+                            var rate = parseDouble(item.opt("fluctuationsRatio"), 0.0)
+                            val diff = parseLong(item.opt("compareToPreviousClosePrice"), 0L)
+                            val prev = if (cp - diff > 0) cp - diff else cp
+                            val tvEok = parseTvEok(item.opt("accumulatedTradingValue"))
+                            var session = "KRX"
+                            val ov = item.optJSONObject("overMarketPriceInfo")
+                            if (ov != null) {
+                                val ovPrice = ov.opt("overPrice")
+                                val hasOverPrice = !(ovPrice == null || ovPrice == JSONObject.NULL ||
+                                    (ovPrice is Number && ovPrice.toDouble() == 0.0) ||
+                                    (ovPrice is String && ovPrice.isEmpty()))
+                                val tsType = optStr(ov, "tradingSessionType")
+                                if (hasOverPrice && (tsType == "AFTER_MARKET" || tsType == "PRE_MARKET")) {
+                                    val ovCp = parseLong(ovPrice, cp)
+                                    if (ovCp > 0) {
+                                        cp = ovCp
+                                        rate = parseDouble(ov.opt("fluctuationsRatio"), rate)
+                                        hi = max(hi, cp)
+                                        lo = if (lo > 0) min(lo, cp) else cp
+                                        session = "NXT"
+                                    }
+                                }
+                            }
+                            out.put(code, JSONObject().apply {
+                                put("code", code)
+                                put("name", optStr(item, "stockName"))
+                                put("cp", cp)
+                                put("rate", round2(rate))
+                                put("op", op)
+                                put("hi", hi)
+                                put("lo", lo)
+                                put("prev", prev)
+                                put("tv_eok", tvEok)
+                                put("session", session)
+                            })
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+                postToJs("onHoldingsPrices", JSONObject().apply { put("datas", out) })
+            }
+        }
+
+        // v1.9 종목 추가·수정 모달 검색: 코드 6자리는 m.stock basic, 아니면 ac.stock.naver.com 자동완성
+        @JavascriptInterface
+        fun searchStock(query: String) {
+            val q = query.trim()
+            if (q.isEmpty()) {
+                postToJs("onStockSearch", JSONObject().apply { put("query", q); put("items", JSONArray()) })
+                return
+            }
+            executor.execute {
+                val items = JSONArray()
+                var err = ""
+                try {
+                    if (q.matches(Regex("^[0-9A-Za-z]{6}$"))) {
+                        val b = fetchJson("https://m.stock.naver.com/api/stock/$q/basic", 5000)
+                        val nm = optStr(b, "stockName").trim()
+                        if (nm.isNotEmpty()) {
+                            items.put(JSONObject().apply {
+                                put("code", optStr(b, "itemCode").ifEmpty { q })
+                                put("name", nm)
+                                put("market", optStr(b, "stockExchangeName"))
+                            })
+                        }
+                    } else {
+                        val enc = java.net.URLEncoder.encode(q, "UTF-8")
+                        val res = fetchJson("https://ac.stock.naver.com/ac?q=$enc&target=stock", 5000)
+                        val arr = res.optJSONArray("items") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            if (items.length() >= 10) break
+                            val it = arr.optJSONObject(i) ?: continue
+                            if (optStr(it, "category") != "stock") continue
+                            val code = optStr(it, "code")
+                            val nm = optStr(it, "name").trim()
+                            if (code.isEmpty() || nm.isEmpty() || !code.matches(Regex("^[0-9A-Za-z]{6}$"))) continue
+                            items.put(JSONObject().apply {
+                                put("code", code)
+                                put("name", nm)
+                                put("market", optStr(it, "typeName"))
+                            })
+                        }
+                    }
+                } catch (e: Exception) {
+                    err = e.message ?: e.javaClass.simpleName
+                }
+                postToJs("onStockSearch", JSONObject().apply {
+                    put("query", q)
+                    put("items", items)
+                    if (err.isNotEmpty()) put("error", err)
+                })
+            }
+        }
+
+        // v1.9 일괄 가져오기: 코드만 있는 줄의 종목명을 조회해 채운다.
+        @JavascriptInterface
+        fun resolveStockNames(codesCsv: String) {
+            val codes = parseCodeList(codesCsv).take(30)
+            if (codes.isEmpty()) {
+                postToJs("onStockNames", JSONObject().apply { put("names", JSONObject()) })
+                return
+            }
+            executor.execute {
+                val names = JSONObject()
+                for (c in codes) {
+                    try {
+                        val b = fetchJson("https://m.stock.naver.com/api/stock/$c/basic", 4000)
+                        val nm = optStr(b, "stockName").trim()
+                        if (nm.isNotEmpty()) names.put(c, nm)
+                    } catch (_: Exception) {
+                    }
+                }
+                postToJs("onStockNames", JSONObject().apply { put("names", names) })
+            }
+        }
+
+        // v1.9 뉴스·일정: category = headline(속보+주요뉴스) | featured(특징주) | mystock(보유·관심 종목)
+        // codesCsv 는 mystock 일 때만 "005930|삼성전자,000660|SK하이닉스" 형식으로 넘어온다.
+        @JavascriptInterface
+        fun fetchMarketNews(category: String, page: Int, codesCsv: String) {
+            val cat = category.trim().lowercase(Locale.ROOT)
+            val pg = if (page < 1) 1 else page
+            val wants = parseStockPairs(codesCsv)
+            if (cat == "mystock" && wants.isEmpty()) {
+                postToJs("onMarketNews", JSONObject().apply {
+                    put("category", cat); put("page", pg); put("items", JSONArray()); put("hasMore", false)
+                })
+                return
+            }
+            executor.execute {
+                val res = try {
+                    when (cat) {
+                        "featured" -> fetchFeaturedNews(pg)
+                        "mystock" -> fetchMyStockNews(wants, pg)
+                        "flashnews" -> fetchNaverNewsList("flashnews", pg)
+                        "mainnews" -> fetchNaverNewsList("mainnews", pg)
+                        else -> fetchHeadlineNews(pg)
+                    }
+                } catch (e: Exception) {
+                    JSONObject().apply {
+                        put("error", e.message ?: e.javaClass.simpleName)
+                        put("items", JSONArray())
+                        put("hasMore", false)
+                    }
+                }
+                res.put("category", cat)
+                res.put("page", pg)
+                postToJs("onMarketNews", res)
+            }
+        }
+
+        // v1.9 뉴스·일정 하단 증시 일정 카드: 네이버 증시 캘린더(오늘의 일정) 조회
+        @JavascriptInterface
+        fun fetchMarketCalendar() {
+            val now = System.currentTimeMillis()
+            val cached = marketCalendarCache
+            if (cached != null && now - cached.first < CALENDAR_CACHE_MS) {
+                postToJs("onMarketCalendar", cached.second)
+                return
+            }
+            executor.execute {
+                val res = try {
+                    val d = fetchJson("https://stock.naver.com/api/marketCalendars/v1/events/today", 6000)
+                    val events = JSONArray()
+                    val arr = d.optJSONArray("events") ?: JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val title = optStr(o, "title").trim()
+                        if (title.isEmpty()) continue
+                        val eu = o.optJSONObject("endUrl")
+                        events.put(JSONObject().apply {
+                            put("title", title)
+                            put("category", optStr(o, "category"))
+                            put("time", optStr(o, "releaseTime"))
+                            put("itemName", optStr(o, "itemName"))
+                            put("url", if (eu != null) optStr(eu, "mobile").ifEmpty { optStr(eu, "pc") } else "")
+                        })
+                    }
+                    JSONObject().apply {
+                        put("date", optStr(d, "date"))
+                        put("events", events)
+                        put("ts", now)
+                    }.also { marketCalendarCache = Pair(now, it) }
+                } catch (e: Exception) {
+                    JSONObject().apply {
+                        put("date", "")
+                        put("events", JSONArray())
+                        put("error", e.message ?: e.javaClass.simpleName)
+                    }
+                }
+                postToJs("onMarketCalendar", res)
+            }
+        }
+
+        // v1.9 일괄 내보내기 복사 버튼
+        @JavascriptInterface
+        fun copyText(text: String): Boolean {
+            return try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("보유·관심", text))
+                true
+            } catch (_: Exception) {
+                false
             }
         }
 
@@ -1976,6 +2212,214 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // =====================================================================
+    // v1.9 뉴스·일정 · 보유·관심 보조
+    // =====================================================================
+    private fun postToJs(funcName: String, obj: JSONObject) {
+        val quoted = JSONObject.quote(obj.toString())
+        runOnUiThread {
+            if (!isDestroyed && ::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.$funcName && window.$funcName($quoted);",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun parseCodeList(codesCsv: String): List<String> =
+        codesCsv.split(",")
+            .map { it.trim().substringBefore("|").substringBefore(":").trim() }
+            .filter { it.matches(Regex("^[0-9A-Za-z]{6}$")) }
+            .distinct()
+
+    private fun parseStockPairs(codesCsv: String): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        val seen = HashSet<String>()
+        for (raw in codesCsv.split(",")) {
+            val p = raw.trim().split("|", limit = 2)
+            val code = p.getOrNull(0)?.trim() ?: ""
+            if (!code.matches(Regex("^[0-9A-Za-z]{6}$"))) continue
+            if (!seen.add(code)) continue
+            out.add(code to (p.getOrNull(1)?.trim() ?: ""))
+        }
+        return out
+    }
+
+    private fun newsItemJson(
+        id: String,
+        title: String,
+        office: String,
+        stock: String,
+        type: String,
+        src: String,
+        dt: String,
+        ms: Long,
+        url: String
+    ): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("title", title)
+        put("office", office)
+        put("stock", stock)
+        put("type", type)
+        put("src", src)
+        put("dt", dt)
+        put("ms", ms)
+        put("when", formatWhen(ms))
+        put("url", url)
+        put("risk", isRiskTitle(title))
+    }
+
+    // 속보/주요뉴스: m.stock.naver.com/api/news/list?category={flashnews|mainnews}&page={n}&pageSize=20
+    private fun fetchNaverNewsList(cat: String, pg: Int): JSONObject {
+        val arr = fetchJsonArray(
+            "https://m.stock.naver.com/api/news/list?category=$cat&page=$pg&pageSize=$NEWS_PAGE_SIZE",
+            7000
+        )
+        val items = JSONArray()
+        val seen = HashSet<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val title = htmlUnescape(optStr(o, "tit")).trim()
+            if (title.isEmpty()) continue
+            val oid = optStr(o, "oid")
+            val aid = optStr(o, "aid")
+            val id = "$oid$aid".ifEmpty { title }
+            if (!seen.add(id)) continue
+            val dt = optStr(o, "dt")
+            val ms = parseDateTimeMs(dt)
+            val url = if (oid.isNotEmpty() && aid.isNotEmpty()) "https://n.news.naver.com/mnews/article/$oid/$aid" else ""
+            items.put(
+                newsItemJson(id, title, optStr(o, "ohnm"), "", "뉴스", if (cat == "flashnews") "속보" else "주요", dt, ms, url)
+            )
+        }
+        return JSONObject().apply {
+            put("items", items)
+            put("hasMore", arr.length() >= NEWS_PAGE_SIZE)
+        }
+    }
+
+    // 속보 + 주요뉴스를 합쳐 시간순 병합
+    private fun fetchHeadlineNews(pg: Int): JSONObject {
+        val items = ArrayList<JSONObject>()
+        val seen = HashSet<String>()
+        var hasMore = false
+        for (cat in listOf("flashnews", "mainnews")) {
+            try {
+                val r = fetchNaverNewsList(cat, pg)
+                if (r.optBoolean("hasMore", false)) hasMore = true
+                val arr = r.optJSONArray("items") ?: continue
+                for (i in 0 until arr.length()) {
+                    val it = arr.optJSONObject(i) ?: continue
+                    val k = it.optString("id").ifEmpty { it.optString("title") }
+                    if (!seen.add(k)) continue
+                    items.add(it)
+                }
+            } catch (_: Exception) {
+            }
+        }
+        items.sortByDescending { it.optLong("ms", 0L) }
+        val out = JSONArray()
+        for (it in items) out.put(it)
+        return JSONObject().apply {
+            put("items", out)
+            put("hasMore", hasMore)
+        }
+    }
+
+    // 특징주: stock.naver.com/api/domestic/news/search?query=특징주&page={n}&pageSize=20
+    private fun fetchFeaturedNews(pg: Int): JSONObject {
+        val enc = java.net.URLEncoder.encode("특징주", "UTF-8")
+        val res = fetchJson(
+            "https://stock.naver.com/api/domestic/news/search?query=$enc&page=$pg&pageSize=$NEWS_PAGE_SIZE",
+            7000
+        )
+        val arr = res.optJSONArray("items") ?: JSONArray()
+        val total = parseLong(res.opt("total"), 0L)
+        val items = JSONArray()
+        val seen = HashSet<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val title = htmlUnescape(optStr(o, "title")).trim()
+            if (title.isEmpty()) continue
+            val officeId = optStr(o, "officeId")
+            val articleId = optStr(o, "articleId")
+            val id = optStr(o, "id").ifEmpty { "$officeId$articleId".ifEmpty { title } }
+            if (!seen.add(id)) continue
+            val dt = optStr(o, "datetime")
+            val ms = parseDateTimeMs(dt)
+            val url = if (officeId.isNotEmpty() && articleId.isNotEmpty()) {
+                "https://n.news.naver.com/mnews/article/$officeId/$articleId"
+            } else ""
+            items.put(newsItemJson(id, title, optStr(o, "officeName"), "", "뉴스", "특징주", dt, ms, url))
+        }
+        val more = arr.length() >= NEWS_PAGE_SIZE && (total <= 0L || pg.toLong() * NEWS_PAGE_SIZE < total)
+        return JSONObject().apply {
+            put("items", items)
+            put("hasMore", more)
+        }
+    }
+
+    // 내 종목: 보유·관심 종목들의 최신 뉴스 + 공시(1페이지)를 합쳐 시간순 병합
+    private fun fetchMyStockNews(wants: List<Pair<String, String>>, pg: Int): JSONObject {
+        val items = ArrayList<JSONObject>()
+        val seen = HashSet<String>()
+        var anyNews = false
+        for ((code, name) in wants) {
+            var newsCount = 0
+            try {
+                val groups = fetchJsonArray("https://m.stock.naver.com/api/news/stock/$code?page=$pg&pageSize=10", 6000)
+                anyNews = true
+                for (i in 0 until groups.length()) {
+                    val g = groups.optJSONObject(i) ?: continue
+                    val its = g.optJSONArray("items") ?: continue
+                    for (j in 0 until its.length()) {
+                        val o = its.optJSONObject(j) ?: continue
+                        val title = htmlUnescape(optStr(o, "title")).trim()
+                        if (title.isEmpty()) continue
+                        val id = "N:" + optStr(o, "id").ifEmpty { "$code:$title" }
+                        if (!seen.add(id)) continue
+                        val dt = optStr(o, "datetime")
+                        val ms = parseDateTimeMs(dt)
+                        val url = optStr(o, "mobileNewsUrl").ifEmpty { "https://m.stock.naver.com/domestic/stock/$code/news" }
+                        items.add(newsItemJson(id, title, optStr(o, "officeName"), name.ifEmpty { code }, "뉴스", "", dt, ms, url))
+                        newsCount++
+                        if (newsCount >= 12) break
+                    }
+                    if (newsCount >= 12) break
+                }
+            } catch (_: Exception) {
+            }
+            if (pg == 1) {
+                try {
+                    val arr = fetchJsonArray("https://m.stock.naver.com/api/stock/$code/disclosure", 6000)
+                    val lim = min(arr.length(), 10)
+                    for (i in 0 until lim) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val title = htmlUnescape(optStr(o, "title")).trim()
+                        if (title.isEmpty()) continue
+                        val did = optStr(o, "disclosureId")
+                        val id = "D:" + did.ifEmpty { "$code:$title" }
+                        if (!seen.add(id)) continue
+                        val dt = optStr(o, "datetime")
+                        val ms = parseDateTimeMs(dt)
+                        val url = if (did.isNotEmpty()) "https://m.stock.naver.com/domestic/stock/$code/notice/$did"
+                        else "https://m.stock.naver.com/domestic/stock/$code/notice"
+                        items.add(newsItemJson(id, title, "", name.ifEmpty { code }, "공시", "", dt, ms, url))
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        items.sortByDescending { it.optLong("ms", 0L) }
+        val out = JSONArray()
+        for (it in items) out.put(it)
+        return JSONObject().apply {
+            put("items", out)
+            put("hasMore", anyNews && items.isNotEmpty())
+        }
+    }
+
     // 포착 종목만 소수 호출 + 15분 캐시. 공시: m.stock.naver.com/api/stock/{code}/disclosure (JSONArray)
     // 뉴스: api.stock.naver.com/news/stock/{code}?page=1&pageSize=10 (JSONArray of groups{items})
     private fun fetchRiskInfo(codes: List<String>): HashMap<String, RiskInfo> {
@@ -2448,6 +2892,8 @@ class MainActivity : AppCompatActivity() {
         private const val CANDLE_MIN_CACHE_MS = 30L * 1000
         private const val CANDLE_DAY_COUNT = 200
         private const val CANDLE_MIN_BARS = 120
+        private const val NEWS_PAGE_SIZE = 20
+        private const val CALENDAR_CACHE_MS = 5L * 60 * 1000
         private val RISK_KEYWORDS = listOf(
             "유상증자", "전환사채", "투자경고", "투자위험", "단기과열", "매매거래정지",
             "감자", "상장폐지", "불성실공시", "최대주주 변경", "최대주주변경"
