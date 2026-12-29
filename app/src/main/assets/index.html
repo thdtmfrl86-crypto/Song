@@ -26,6 +26,10 @@
     --teal-border: #5EEAD4;
     --teal-text: #0B4A46;
     --teal-strong: #14B8A6;
+    /* 개별이슈 카드 amber tint */
+    --ind-head: #FEF3C7;
+    --ind-border: #FCD34D;
+    --ind-text: #78350F;
     --limit-bg: #FFF4B8;
     --pill-up-bg: #ffffff;
     --pill-down-bg: #ffffff;
@@ -115,6 +119,9 @@
       --teal-border: rgba(94, 234, 212, 0.5);
       --teal-text: #99F6E4;
       --teal-strong: #2DD4BF;
+      --ind-head: #3A2E12;
+      --ind-border: rgba(252, 211, 77, 0.55);
+      --ind-text: #FDE68A;
       --limit-bg: rgba(250, 204, 21, 0.20);
       --pill-up-bg: rgba(248, 113, 113, 0.14);
       --pill-down-bg: rgba(96, 165, 250, 0.14);
@@ -418,6 +425,18 @@
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
+  }
+
+  /* 개별이슈 카드: 앰버/옐로우 틴트 헤더로 테마 카드와 구분 */
+  .card.individual {
+    border-color: var(--ind-border);
+  }
+  .card.individual .card-head {
+    background: var(--ind-head);
+    border-bottom-color: var(--ind-border);
+  }
+  .card.individual .theme-name {
+    color: var(--ind-text);
   }
 
   /* ---------------- Stock row ---------------- */
@@ -756,7 +775,7 @@
       const avg = Number(th.avgRate ?? th.themeRate ?? 0);
       const cls = avg >= 0 ? "up" : "down";
       const card = document.createElement("section");
-      card.className = "card";
+      card.className = "card" + (th.isIndividual ? " individual" : "");
 
       const head = document.createElement("div");
       head.className = "card-head";

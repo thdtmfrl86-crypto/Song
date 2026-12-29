@@ -205,9 +205,83 @@ class MainActivity : AppCompatActivity() {
         val fallCount: Int,
         val totalCount: Int,
         val themeRate: Double,
-        val stocks: List<Stock>
+        val stocks: List<Stock>,
+        val isIndividual: Boolean = false
     ) {
         var avgRate: Double = themeRate
+    }
+
+    private fun isExcludedIndividual(name: String, endType: String): Boolean {
+        // ETF/ETN 등 파생상품·리츠류는 종목 유형부터 제외 (stockEndType == "stock"만 통과)
+        if (endType.isNotEmpty() && endType != "stock") return true
+        val upper = name.uppercase(Locale.ROOT)
+        if (EXCLUDE_INDIVIDUAL_KEYWORDS.any { it in upper }) return true
+        // 우선주: 이름이 "우", "우B" 등으로 끝나는 종목
+        if (Regex("우[A-Z]?$").containsMatchIn(upper)) return true
+        return false
+    }
+
+    // 오늘의 개별이슈: 코스피·코스닥 상승률 상위 25종목에서 테마 밖 단독 급등 종목 4개 선정
+    private fun fetchIndividualStocks(usedCodes: Set<String>): List<Stock> {
+        val fKospi = executor.submit(Callable {
+            try {
+                fetchJson("https://m.stock.naver.com/api/stocks/up/KOSPI?page=1&pageSize=25", 6000)
+            } catch (_: Exception) {
+                null
+            }
+        })
+        val fKosdaq = executor.submit(Callable {
+            try {
+                fetchJson("https://m.stock.naver.com/api/stocks/up/KOSDAQ?page=1&pageSize=25", 6000)
+            } catch (_: Exception) {
+                null
+            }
+        })
+
+        val cands = ArrayList<Stock>()
+        val seenCand = HashSet<String>()
+        for (f in listOf(fKospi, fKosdaq)) {
+            val json = try {
+                f.get(10, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                null
+            }
+            val arr = json?.optJSONArray("stocks") ?: continue
+            for (i in 0 until arr.length()) {
+                val s = arr.optJSONObject(i) ?: continue
+                val stopCode = optStr(s.optJSONObject("tradeStopType"), "code", "1")
+                if (stopCode != "1" && stopCode.isNotEmpty()) continue
+                val code = optStr(s, "itemCode")
+                if (code.isEmpty() || code in usedCodes || !seenCand.add(code)) continue
+                val name = optStr(s, "stockName").trim()
+                if (isExcludedIndividual(name, optStr(s, "stockEndType"))) continue
+                val cp = parseLong(s.opt("closePrice"))
+                if (cp < 1000) continue
+                val tvEok = parseTvEok(s.opt("accumulatedTradingValue"))
+                val rate = parseDouble(s.opt("fluctuationsRatio"))
+                cands.add(
+                    Stock(
+                        code = code,
+                        name = name,
+                        cp = cp,
+                        rate = rate,
+                        tvEok = tvEok
+                    )
+                )
+            }
+        }
+
+        fun rank(minTv: Long): List<Stock> =
+            cands.filter { it.tvEok >= minTv }
+                .sortedWith(
+                    compareByDescending<Stock> { it.rate * 0.55 + min(it.tvEok, 4000L) / 140.0 }
+                        .thenByDescending { it.tvEok }
+                )
+                .take(4)
+
+        var top = rank(50)
+        if (top.size < 4) top = rank(10)
+        return top
     }
 
     private fun fetchJson(url: String, timeoutMs: Int): JSONObject {
@@ -455,6 +529,30 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // 3-1. 개별이슈: 테마 밖 단독 급등 종목 (테마 8개 종목은 usedCodes로 중복 제외)
+        val individualStocks = try {
+            fetchIndividualStocks(usedCodes)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (individualStocks.isNotEmpty()) {
+            val indAvg = round2(individualStocks.sumOf { it.rate } / individualStocks.size)
+            val ind = PickedTheme(
+                no = "0",
+                name = "개별이슈",
+                desc = "테마 밖 단독 급등 · 거래대금 상위 종목",
+                riseCount = individualStocks.count { it.rate > 0 },
+                fallCount = individualStocks.count { it.rate < 0 },
+                totalCount = individualStocks.size,
+                themeRate = indAvg,
+                stocks = individualStocks,
+                isIndividual = true
+            )
+            // index 2(3번째 자리)에 삽입, 테마가 2개 미만이면 맨 뒤에 추가
+            val insertIdx = if (picked.size >= 2) 2 else picked.size
+            picked.add(insertIdx, ind)
+        }
+
         // 4. Batch fetch real OHLC + trading value + after-market session for all picked stocks
         val allCodes = ArrayList<String>()
         val seen = HashSet<String>()
@@ -553,7 +651,7 @@ class MainActivity : AppCompatActivity() {
             for (s in p.stocks) arr.put(s.toJson())
             themesJson.put(
                 JSONObject().apply {
-                    put("no", p.no)
+                    put("no", if (p.isIndividual) 0 else p.no)
                     put("name", p.name)
                     put("desc", p.desc)
                     put("riseCount", p.riseCount)
@@ -561,6 +659,7 @@ class MainActivity : AppCompatActivity() {
                     put("totalCount", p.totalCount)
                     put("themeRate", p.themeRate)
                     put("avgRate", p.avgRate)
+                    put("isIndividual", p.isIndividual)
                     put("stocks", arr)
                 }
             )
@@ -577,6 +676,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private val EXCLUDE_INDIVIDUAL_KEYWORDS = listOf(
+            "ETF", "ETN", "KODEX", "TIGER", "RISE", "ACE", "SOL", "PLUS",
+            "KBSTAR", "ARIRANG", "HANARO", "KIWOOM", "스팩", "레버리지", "인버스", "선물", "TR"
+        )
         private val EXCLUDE_THEME_KEYWORDS = listOf(
             "신규상장", "상반기", "하반기", "스팩", "지주사", "우선주",
             "모더나", "화이자", "아스트라제네카", "얀센", "노바백스", "마리화나",
