@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-wide>
+<html lang="ko" data-cols="2">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -15,13 +15,84 @@
     --muted: #64748b;
     --up: #dc2626;
     --up-bg: #fee2e2;
-    --up-tint: #fff6f6;
     --down: #2563eb;
     --down-bg: #dbeafe;
-    --down-tint: #eff6ff;
     --wick: #334155;
     --axis: #cbd5e1;
     --shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+
+    /* Tima-style mint/teal accent */
+    --teal-head: #E0F7F4;
+    --teal-border: #5EEAD4;
+    --teal-text: #0B4A46;
+    --teal-strong: #14B8A6;
+    --limit-bg: #FFF4B8;
+    --pill-up-bg: #ffffff;
+    --pill-down-bg: #ffffff;
+
+    /* 2-col phone defaults */
+    --name-fs: 12px;
+    --rate-fs: 11.5px;
+    --price-fs: 10.5px;
+    --tv-fs: 10px;
+    --theme-fs: 12px;
+    --theme-pill-fs: 11px;
+    --desc-fs: 10px;
+    --row-py: 4px;
+    --row-px: 7px;
+    --head-py: 6px;
+    --desc-py: 3px;
+    --bar-h: 20px;
+    --nxt-fs: 8px;
+  }
+  html[data-cols="1"] {
+    --name-fs: 14px;
+    --rate-fs: 14px;
+    --price-fs: 12.5px;
+    --tv-fs: 11.5px;
+    --theme-fs: 15px;
+    --theme-pill-fs: 13px;
+    --desc-fs: 12px;
+    --row-py: 8px;
+    --row-px: 12px;
+    --head-py: 10px;
+    --desc-py: 6px;
+    --bar-h: 26px;
+    --nxt-fs: 9.5px;
+  }
+  @media (min-width: 620px) {
+    html[data-cols="2"] {
+      --name-fs: 13px;
+      --rate-fs: 13px;
+      --price-fs: 11.5px;
+      --tv-fs: 11px;
+      --theme-fs: 14px;
+      --theme-pill-fs: 12px;
+      --desc-fs: 11.5px;
+      --row-py: 6px;
+      --row-px: 10px;
+      --head-py: 8px;
+      --desc-py: 4px;
+      --bar-h: 24px;
+      --nxt-fs: 9px;
+    }
+  }
+  @media (min-width: 900px) {
+    html[data-cols="2"] {
+      --name-fs: 13.5px;
+      --rate-fs: 13.5px;
+      --price-fs: 12px;
+      --tv-fs: 11.5px;
+      --theme-fs: 15px;
+      --theme-pill-fs: 13px;
+      --desc-fs: 12px;
+      --row-py: 8px;
+      --row-px: 12px;
+      --head-py: 10px;
+      --desc-py: 6px;
+      --bar-h: 26px;
+      --nxt-fs: 9.5px;
+    }
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -34,16 +105,27 @@
       --muted: #94a3b8;
       --up: #f87171;
       --up-bg: rgba(248, 113, 113, 0.16);
-      --up-tint: rgba(248, 113, 113, 0.08);
       --down: #60a5fa;
       --down-bg: rgba(96, 165, 250, 0.16);
-      --down-tint: rgba(96, 165, 250, 0.08);
       --wick: #cbd5e1;
       --axis: #475569;
       --shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+
+      --teal-head: #133A3B;
+      --teal-border: rgba(94, 234, 212, 0.5);
+      --teal-text: #99F6E4;
+      --teal-strong: #2DD4BF;
+      --limit-bg: rgba(250, 204, 21, 0.20);
+      --pill-up-bg: rgba(248, 113, 113, 0.14);
+      --pill-down-bg: rgba(96, 165, 250, 0.14);
     }
   }
+
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
   html, body {
     margin: 0;
     padding: 0;
@@ -51,208 +133,417 @@
     color: var(--text);
     font-family: "Pretendard", -apple-system, BlinkMacSystemFont, sans-serif;
     line-height: 1.35;
+    overflow-x: hidden;
   }
   .wrap {
     max-width: 1400px;
     margin: 0 auto;
-    padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
+    padding: 8px 8px calc(20px + env(safe-area-inset-bottom));
   }
+  @media (min-width: 680px) {
+    .wrap { padding: 12px 12px calc(24px + env(safe-area-inset-bottom)); }
+  }
+
+  /* ---------------- Top bar ---------------- */
   .topbar {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 12px 14px;
+    border-radius: 12px;
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    box-shadow: var(--shadow);
+    margin-bottom: 8px;
+    min-width: 0;
+  }
+  .top-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    box-shadow: var(--shadow);
-    margin-bottom: 12px;
+    gap: 5px 8px;
+    min-width: 0;
   }
   .title-group {
     display: flex;
     align-items: baseline;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
   }
   .title {
     margin: 0;
-    font-size: 19px;
+    font-size: 17px;
     font-weight: 800;
     letter-spacing: -0.02em;
+    white-space: nowrap;
   }
   .stamp {
-    font-size: 13px;
+    font-size: 11.5px;
     font-weight: 600;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
-  .meta-right {
+  .idx-group {
     display: flex;
     align-items: center;
-    gap: 8px;
     flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
   }
   .idx-pill {
-    font-size: 12.5px;
+    font-size: 10.5px;
     font-weight: 700;
-    padding: 5px 9px;
-    border-radius: 8px;
+    padding: 3px 6px;
+    border-radius: 7px;
     background: var(--surface-sub);
     border: 1px solid var(--line);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .idx-pill.up { color: var(--up); }
   .idx-pill.down { color: var(--down); }
-  .btn-refresh {
-    min-height: 44px;
-    min-width: 44px;
-    padding: 0 14px;
-    border-radius: 10px;
+
+  .ctrl-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .btn-refresh,
+  .btn-auto {
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 9px;
     border: 1px solid var(--line-strong);
     background: var(--surface);
     color: var(--text);
     font-family: inherit;
-    font-size: 13.5px;
+    font-size: 12px;
     font-weight: 700;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+    white-space: nowrap;
     transition: transform 0.1s ease, opacity 0.15s ease;
   }
-  .btn-refresh:active { transform: scale(0.96); opacity: 0.8; }
+  .btn-refresh:active,
+  .btn-auto:active { transform: scale(0.96); opacity: 0.8; }
   .btn-refresh.loading { opacity: 0.6; pointer-events: none; }
+  .btn-auto.on {
+    background: var(--teal-head);
+    border-color: var(--teal-border);
+    color: var(--teal-text);
+  }
+  .btn-auto:not(.on) { color: var(--muted); }
 
+  .view-toggle {
+    display: inline-flex;
+    height: 36px;
+    border: 1px solid var(--line-strong);
+    border-radius: 9px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .vt-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 0 10px;
+    height: 100%;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .vt-btn + .vt-btn { border-left: 1px solid var(--line-strong); }
+  .vt-btn.active {
+    background: var(--teal-head);
+    color: var(--teal-text);
+  }
+
+  .search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .search-ico {
+    position: absolute;
+    left: 9px;
+    width: 15px;
+    height: 15px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .search-input {
+    width: 100%;
+    height: 36px;
+    border-radius: 9px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-sub);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    padding: 0 34px 0 30px;
+    outline: none;
+    min-width: 0;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  .search-input::placeholder { color: var(--muted); opacity: 0.85; }
+  .search-input::-webkit-search-cancel-button,
+  .search-input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
+  .search-input:focus {
+    border-color: var(--teal-strong);
+    box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.18);
+  }
+  .search-clear {
+    position: absolute;
+    right: 3px;
+    width: 30px;
+    height: 30px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .search-clear[hidden] { display: none; }
+  .search-clear:active { background: var(--line); }
+
+  /* ---------------- Grid ---------------- */
   .grid {
     display: grid;
-    grid-template-columns: 1fr;
-    gap: 12px;
+    gap: 10px;
+    align-items: start;
+  }
+  html[data-cols="1"] .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-cols="2"] .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
   }
   @media (min-width: 680px) {
-    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    html[data-cols="1"] .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
   }
-  @media (min-width: 1040px) {
-    .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (min-width: 1100px) {
+    html[data-cols="1"] .grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 620px) {
+    html[data-cols="2"] .grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+  }
+  @media (min-width: 900px) {
+    html[data-cols="2"] .grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
   }
 
+  /* ---------------- Card (Tima style) ---------------- */
   .card {
     background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: 14px;
+    border: 1px solid var(--teal-border);
+    border-radius: 12px;
     overflow: hidden;
     box-shadow: var(--shadow);
     min-width: 0;
+    max-width: 100%;
   }
   .card-head {
-    padding: 12px 14px 10px;
-    border-bottom: 1px solid var(--line);
+    background: var(--teal-head);
+    border-bottom: 1px solid var(--teal-border);
+    padding: var(--head-py) var(--row-px);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 4px;
+    min-width: 0;
   }
-  .card-head.up { background: var(--up-tint); }
-  .card-head.down { background: var(--down-tint); }
   .theme-name {
-    font-size: 15.5px;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--theme-fs);
     font-weight: 800;
     letter-spacing: -0.02em;
-    color: var(--text);
+    color: var(--teal-text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .avg-pill {
     flex-shrink: 0;
-    font-size: 13px;
+    font-size: var(--theme-pill-fs);
     font-weight: 800;
-    padding: 4px 10px;
-    border-radius: 8px;
+    line-height: 1.25;
+    padding: 2px 6px;
+    border-radius: 7px;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
-  .avg-pill.up { color: var(--up); background: var(--up-bg); border: 1px solid var(--up); }
-  .avg-pill.down { color: var(--down); background: var(--down-bg); border: 1px solid var(--down); }
+  .avg-pill.up {
+    color: var(--up);
+    background: var(--pill-up-bg);
+    border: 1px solid var(--up);
+  }
+  .avg-pill.down {
+    color: var(--down);
+    background: var(--pill-down-bg);
+    border: 1px solid var(--down);
+  }
   .card-desc {
-    padding: 8px 14px;
-    font-size: 12.5px;
+    padding: var(--desc-py) var(--row-px);
+    font-size: var(--desc-fs);
     color: var(--muted);
     border-bottom: 1px solid var(--line);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    min-width: 0;
   }
 
+  /* ---------------- Stock row ---------------- */
   .stock-row {
+    display: block;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     border: 0;
+    border-bottom: 1px solid var(--line);
     background: transparent;
     color: inherit;
     font-family: inherit;
     text-align: left;
-    padding: 10px 14px;
-    min-height: 58px;
-    display: grid;
-    grid-template-columns: minmax(96px, 1.15fr) minmax(88px, 1.1fr) minmax(72px, 0.85fr);
-    align-items: center;
-    gap: 8px;
-    border-bottom: 1px solid var(--line);
+    padding: var(--row-py) var(--row-px);
     cursor: pointer;
+    overflow: hidden;
     transition: background 0.1s ease;
   }
   .stock-row:last-child { border-bottom: 0; }
   .stock-row:active { background: var(--surface-sub); }
-  .s-left { min-width: 0; }
+  .stock-row.limit-up { background: var(--limit-bg); }
+  .stock-row.limit-up:active { background: var(--limit-bg); filter: brightness(0.95); }
+
+  .s-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px;
+    min-width: 0;
+  }
   .s-name {
-    font-size: 13.5px;
-    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--name-fs);
+    font-weight: 800;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+  .s-name .nm {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nxt-tag {
+    flex-shrink: 0;
+    font-size: var(--nxt-fs);
+    font-weight: 800;
+    line-height: 1.2;
+    padding: 1px 3px;
+    border-radius: 3px;
+    background: var(--down-bg);
+    color: var(--down);
+  }
+  .s-rate {
+    flex-shrink: 0;
+    font-size: var(--rate-fs);
+    font-weight: 800;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .s-rate.up { color: var(--up); }
+  .s-rate.down { color: var(--down); }
+
+  .s-mid {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 3px;
+    margin-top: 1px;
+    min-width: 0;
+  }
+  .s-price {
+    min-width: 0;
+    font-size: var(--price-fs);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    display: flex;
-    align-items: center;
-    gap: 4px;
   }
-  .nxt-tag {
-    font-size: 9.5px;
-    font-weight: 800;
-    padding: 1px 4px;
-    border-radius: 4px;
-    background: var(--down-bg);
-    color: var(--down);
+  .s-tv {
     flex-shrink: 0;
-  }
-  .s-price {
-    font-size: 12px;
+    font-size: var(--tv-fs);
     color: var(--muted);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .s-bar {
+    width: 100%;
     margin-top: 2px;
+    min-width: 0;
   }
-  .s-bar { display: flex; align-items: center; justify-content: center; }
-  .s-right { text-align: right; font-variant-numeric: tabular-nums; }
-  .s-rate { font-size: 13.5px; font-weight: 800; }
-  .s-rate.up { color: var(--up); }
-  .s-rate.down { color: var(--down); }
-  .s-tv { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .candle {
+    display: block;
+    width: 100%;
+    height: var(--bar-h);
+  }
 
-  .hint {
-    text-align: center;
-    font-size: 12px;
-    color: var(--muted);
-    margin-top: 12px;
-  }
   .empty {
+    grid-column: 1 / -1;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 36px 20px;
+    border-radius: 12px;
+    padding: 30px 16px;
     text-align: center;
     color: var(--muted);
-    font-size: 14px;
+    font-size: 13px;
+  }
+  .hint {
+    text-align: center;
+    font-size: 10.5px;
+    color: var(--muted);
+    margin-top: 10px;
+    line-height: 1.4;
+  }
+  @media (min-width: 680px) {
+    .hint { font-size: 12px; margin-top: 12px; }
   }
 
-  /* Bottom sheet modal */
+  /* ---------------- Bottom sheet ---------------- */
   .backdrop {
     position: fixed;
     inset: 0;
@@ -268,7 +559,7 @@
     width: 100%;
     max-width: 440px;
     background: var(--surface);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--teal-border);
     border-radius: 18px;
     padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
@@ -280,8 +571,8 @@
     gap: 8px;
     margin-bottom: 12px;
   }
-  .sheet-title { font-size: 18px; font-weight: 800; margin: 0; }
-  .sheet-rate { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .sheet-title { font-size: 17px; font-weight: 800; margin: 0; min-width: 0; }
+  .sheet-rate { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; flex-shrink: 0; }
   .sheet-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -322,21 +613,38 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="topbar">
-      <div class="title-group">
-        <h1 class="title">오늘의 주도주</h1>
-        <span class="stamp" id="stamp">--.-- --:--</span>
+    <header class="topbar">
+      <div class="top-row">
+        <div class="title-group">
+          <h1 class="title">오늘의 주도주</h1>
+          <span class="stamp" id="stamp">--.-- --:--</span>
+        </div>
+        <div class="idx-group">
+          <span class="idx-pill" id="kospi">코스피 -</span>
+          <span class="idx-pill" id="kosdaq">코스닥 -</span>
+        </div>
       </div>
-      <div class="meta-right">
-        <span class="idx-pill" id="kospi">코스피 -</span>
-        <span class="idx-pill" id="kosdaq">코스닥 -</span>
+      <div class="ctrl-row">
         <button class="btn-refresh" id="refreshBtn" type="button" aria-label="새로고침">↻ 새로고침</button>
+        <button class="btn-auto on" id="autoBtn" type="button" aria-pressed="true">자동 30초 ON</button>
+        <div class="view-toggle" role="group" aria-label="보기 전환">
+          <button type="button" class="vt-btn" data-cols="1" aria-pressed="false">1열</button>
+          <button type="button" class="vt-btn active" data-cols="2" aria-pressed="true">2열</button>
+        </div>
       </div>
-    </div>
-    <div class="grid" id="grid">
+      <div class="search-wrap">
+        <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+        </svg>
+        <input id="searchInput" class="search-input" type="search" placeholder="종목명 · 테마명 검색" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="종목명 또는 테마명 검색">
+        <button type="button" class="search-clear" id="searchClear" aria-label="검색어 지우기" hidden>✕</button>
+      </div>
+    </header>
+    <main class="grid" id="grid">
       <div class="empty">실시간 강세 테마 불러오는 중…</div>
-    </div>
-    <div class="hint">기준: 중앙 세로선 전일종가 · 가로 바 좌우 -30% ~ +30% (시가~종가 몸통, 저가~고가 꼬리)</div>
+    </main>
+    <div class="hint">중앙 세로선 = 전일종가 · 가로 -30% ~ +30% · 노란 줄 ↑ = 상한가 · 종목을 누르면 상세</div>
   </div>
 
   <div class="backdrop" id="backdrop" role="dialog" aria-modal="true">
@@ -355,98 +663,173 @@
 
 <script>
 (function() {
+  const LS_COLS = "leadingboard.cols";
+  const LS_AUTO = "leadingboard.auto";
+  const AUTO_MS = 30000;
+
   const fmt = (n) => Number(n || 0).toLocaleString("ko-KR");
   const fmtPct = (v) => (v > 0 ? "+" : "") + Number(v || 0).toFixed(2) + "%";
+  const html = document.documentElement;
 
+  // ----- Horizontal candle bar (full card width) -----
   function candleSVG(s) {
-    const W = 104, H = 26, mid = W / 2, y = H / 2;
+    const W = 200, H = 24, mid = W / 2, y = H / 2;
     const prev = s.prev > 0 ? s.prev : (s.cp || 1);
     const scale = 30;
     const px = (val) => {
       const pct = Math.max(-scale, Math.min(scale, ((val - prev) / prev) * 100));
-      return mid + (pct / scale) * (W / 2 - 4);
+      return mid + (pct / scale) * (W / 2 - 6);
     };
     const xLo = px(s.lo || s.cp);
     const xHi = px(s.hi || s.cp);
     const xOp = px(s.op || s.cp);
     const xCp = px(s.cp);
     const bx = Math.min(xOp, xCp);
-    const bw = Math.max(Math.abs(xCp - xOp), 3.5);
+    const bw = Math.max(Math.abs(xCp - xOp), 2.5);
     const isUp = s.cp >= (s.op || s.cp);
     const color = isUp ? "var(--up)" : "var(--down)";
 
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">
-      <line x1="2" y1="${y}" x2="${W - 2}" y2="${y}" stroke="var(--axis)" stroke-width="1.5" />
-      <line x1="${mid}" y1="${y - 8}" x2="${mid}" y2="${y + 8}" stroke="var(--muted)" stroke-width="1.2" opacity="0.7" />
-      <line x1="${xLo.toFixed(1)}" y1="${y}" x2="${xHi.toFixed(1)}" y2="${y}" stroke="var(--wick)" stroke-width="1.6" />
-      <rect x="${bx.toFixed(1)}" y="${y - 6}" width="${bw.toFixed(1)}" height="12" rx="1.5" fill="${color}" />
+    return `<svg class="candle" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="var(--axis)" stroke-width="1" vector-effect="non-scaling-stroke" />
+      <line x1="${mid}" y1="2" x2="${mid}" y2="${H - 2}" stroke="var(--muted)" stroke-width="1.2" opacity="0.65" vector-effect="non-scaling-stroke" />
+      <line x1="${xLo.toFixed(1)}" y1="${y}" x2="${xHi.toFixed(1)}" y2="${y}" stroke="var(--wick)" stroke-width="2" vector-effect="non-scaling-stroke" />
+      <rect x="${bx.toFixed(1)}" y="6.5" width="${bw.toFixed(1)}" height="11" rx="1" fill="${color}" />
     </svg>`;
   }
 
   function renderIndex(el, label, info) {
-    if (!info || !info.price) return;
+    if (!info || !info.price || info.price === "-") return;
     el.textContent = `${label} ${info.price} (${fmtPct(info.rate)})`;
     el.classList.remove("up", "down");
     el.classList.add(info.rate >= 0 ? "up" : "down");
   }
 
+  // ----- State -----
+  let currentData = null;
+  let query = "";
+  let isLoading = false;
+  let autoOn = true;
+  let autoTimer = null;
+
   function render(data) {
     if (!data || !Array.isArray(data.themes) || data.themes.length === 0) {
+      if (currentData && Array.isArray(currentData.themes) && currentData.themes.length > 0) {
+        return; // keep last good snapshot on a failed refresh
+      }
       document.getElementById("grid").innerHTML = `<div class="empty">데이터를 불러오지 못했어. 새로고침을 눌러 줘!</div>`;
       return;
     }
-    const stamp = `${data.date || "--.--"}(${data.weekday || "-"}) ${data.time || "--:--"}`;
-    document.getElementById("stamp").textContent = stamp;
+    currentData = data;
+    document.getElementById("stamp").textContent =
+      `${data.date || "--.--"}(${data.weekday || "-"}) ${data.time || "--:--"}`;
     renderIndex(document.getElementById("kospi"), "코스피", data.kospi);
     renderIndex(document.getElementById("kosdaq"), "코스닥", data.kosdaq);
+    renderGrid();
+  }
 
+  function renderGrid() {
     const grid = document.getElementById("grid");
+    if (!currentData || !Array.isArray(currentData.themes)) return;
+
+    const q = query;
+    const items = [];
+    currentData.themes.forEach((th) => {
+      const stocks = Array.isArray(th.stocks) ? th.stocks : [];
+      const themeHit = !q || String(th.name || "").toLowerCase().includes(q);
+      const shown = (!q || themeHit)
+        ? stocks
+        : stocks.filter((s) => String(s.name || "").toLowerCase().includes(q));
+      if (q && !themeHit && shown.length === 0) return;
+      items.push({ th, stocks: shown });
+    });
+
     grid.innerHTML = "";
-    data.themes.forEach((th) => {
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = `‘${document.getElementById("searchInput").value.trim()}’ 검색 결과가 없어`;
+      grid.appendChild(empty);
+      return;
+    }
+
+    items.forEach(({ th, stocks }) => {
       const avg = Number(th.avgRate ?? th.themeRate ?? 0);
       const cls = avg >= 0 ? "up" : "down";
       const card = document.createElement("section");
       card.className = "card";
 
       const head = document.createElement("div");
-      head.className = `card-head ${cls}`;
-      head.innerHTML = `<span class="theme-name"></span><span class="avg-pill ${cls}">${fmtPct(avg)}</span>`;
-      head.querySelector(".theme-name").textContent = th.name;
+      head.className = "card-head";
+      const nameEl = document.createElement("span");
+      nameEl.className = "theme-name";
+      nameEl.textContent = th.name || "";
+      const pill = document.createElement("span");
+      pill.className = `avg-pill ${cls}`;
+      pill.textContent = fmtPct(avg);
+      head.append(nameEl, pill);
       card.appendChild(head);
 
       const desc = document.createElement("div");
       desc.className = "card-desc";
-      desc.textContent = th.desc || `상승 ${th.riseCount} · 하락 ${th.fallCount}`;
+      desc.textContent = th.desc || `상승 ${th.riseCount ?? "-"} / 하락 ${th.fallCount ?? "-"}`;
       card.appendChild(desc);
 
-      (th.stocks || []).forEach((s) => {
-        const scls = Number(s.rate || 0) >= 0 ? "up" : "down";
+      stocks.forEach((s) => {
+        const rate = Number(s.rate || 0);
+        const scls = rate >= 0 ? "up" : "down";
+        const isLimit = rate >= 29.5;
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "stock-row";
-        btn.innerHTML = `
-          <div class="s-left">
-            <div class="s-name"><span class="nm"></span>${s.session === "NXT" ? '<span class="nxt-tag">NXT</span>' : ''}</div>
-            <div class="s-price">${fmt(s.cp)}원</div>
-          </div>
-          <div class="s-bar">${candleSVG(s)}</div>
-          <div class="s-right">
-            <div class="s-rate ${scls}">${fmtPct(s.rate)}</div>
-            <div class="s-tv">${s.tv_eok > 0 ? fmt(s.tv_eok) + "억" : "-"}</div>
-          </div>`;
-        btn.querySelector(".nm").textContent = s.name;
+        btn.className = "stock-row" + (isLimit ? " limit-up" : "");
+
+        const top = document.createElement("div");
+        top.className = "s-top";
+        const nameWrap = document.createElement("span");
+        nameWrap.className = "s-name";
+        const nm = document.createElement("span");
+        nm.className = "nm";
+        nm.textContent = s.name || "";
+        nameWrap.appendChild(nm);
+        if (s.session === "NXT") {
+          const tag = document.createElement("span");
+          tag.className = "nxt-tag";
+          tag.textContent = "NXT";
+          nameWrap.appendChild(tag);
+        }
+        const rateEl = document.createElement("span");
+        rateEl.className = `s-rate ${scls}`;
+        rateEl.textContent = (isLimit ? "↑" : "") + fmtPct(rate);
+        top.append(nameWrap, rateEl);
+
+        const mid = document.createElement("div");
+        mid.className = "s-mid";
+        const priceEl = document.createElement("span");
+        priceEl.className = "s-price";
+        priceEl.textContent = `${fmt(s.cp)}원`;
+        const tvEl = document.createElement("span");
+        tvEl.className = "s-tv";
+        tvEl.textContent = s.tv_eok > 0 ? `${fmt(s.tv_eok)}억` : "-";
+        mid.append(priceEl, tvEl);
+
+        const bar = document.createElement("div");
+        bar.className = "s-bar";
+        bar.innerHTML = candleSVG(s);
+
+        btn.append(top, mid, bar);
         btn.addEventListener("click", () => openSheet(s, th.name));
         card.appendChild(btn);
       });
+
       grid.appendChild(card);
     });
   }
 
   function openSheet(s, themeName) {
+    const isLimit = Number(s.rate || 0) >= 29.5;
     const cls = Number(s.rate || 0) >= 0 ? "var(--up)" : "var(--down)";
     document.getElementById("shName").textContent = `${s.name} · ${themeName}`;
     const rateEl = document.getElementById("shRate");
-    rateEl.textContent = fmtPct(s.rate);
+    rateEl.textContent = (isLimit ? "↑" : "") + fmtPct(s.rate);
     rateEl.style.color = cls;
     document.getElementById("shGrid").innerHTML = `
       <div class="kv"><div class="kv-k">현재가 (${s.session || "KRX"})</div><div class="kv-v">${fmt(s.cp)}원</div></div>
@@ -466,8 +849,10 @@
     if (e.target.id === "backdrop") e.target.classList.remove("open");
   });
 
+  // ----- Loading / refresh -----
   let loadingTimer = null;
   function startLoading() {
+    isLoading = true;
     const btn = document.getElementById("refreshBtn");
     btn.classList.add("loading");
     btn.textContent = "불러오는 중…";
@@ -478,6 +863,7 @@
     }, 25000);
   }
   function finishLoading() {
+    isLoading = false;
     if (loadingTimer) { clearTimeout(loadingTimer); loadingTimer = null; }
     const btn = document.getElementById("refreshBtn");
     btn.classList.remove("loading");
@@ -485,6 +871,7 @@
   }
 
   function refresh() {
+    if (isLoading) return;
     startLoading();
     if (window.AndroidBridge && typeof window.AndroidBridge.requestLive === "function") {
       try {
@@ -511,12 +898,89 @@
     }
   };
 
+  // ----- Auto refresh (30s) -----
+  function updateAutoUI() {
+    const btn = document.getElementById("autoBtn");
+    btn.classList.toggle("on", autoOn);
+    btn.setAttribute("aria-pressed", autoOn ? "true" : "false");
+    btn.textContent = autoOn ? "자동 30초 ON" : "자동 30초 OFF";
+  }
+  function clearAuto() {
+    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+  }
+  function scheduleAuto() {
+    clearAuto();
+    if (!autoOn || document.visibilityState === "hidden") return;
+    autoTimer = setInterval(() => {
+      if (document.visibilityState === "visible" && autoOn && !isLoading) refresh();
+    }, AUTO_MS);
+  }
+  function setAuto(on, save) {
+    autoOn = !!on;
+    updateAutoUI();
+    scheduleAuto();
+    if (save) { try { localStorage.setItem(LS_AUTO, autoOn ? "1" : "0"); } catch (_) {} }
+  }
+
+  try {
+    autoOn = localStorage.getItem(LS_AUTO) !== "0";
+  } catch (_) {
+    autoOn = true;
+  }
+  updateAutoUI();
+
+  // ----- View mode (1열 / 2열) -----
+  function setCols(mode, save) {
+    mode = mode === "1" ? "1" : "2";
+    html.setAttribute("data-cols", mode);
+    document.querySelectorAll(".vt-btn").forEach((b) => {
+      const on = b.getAttribute("data-cols") === mode;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    if (save) { try { localStorage.setItem(LS_COLS, mode); } catch (_) {} }
+  }
+  let savedCols = "2";
+  try {
+    savedCols = localStorage.getItem(LS_COLS) === "1" ? "1" : "2";
+  } catch (_) {
+    savedCols = "2";
+  }
+  setCols(savedCols, false);
+
+  // ----- Search -----
+  const searchInput = document.getElementById("searchInput");
+  const searchClear = document.getElementById("searchClear");
+  function applySearch() {
+    query = searchInput.value.trim().toLowerCase();
+    searchClear.hidden = query.length === 0;
+    renderGrid();
+  }
+  searchInput.addEventListener("input", applySearch);
+  searchClear.addEventListener("click", () => {
+    searchInput.value = "";
+    applySearch();
+    searchInput.focus();
+  });
+
+  // ----- Events -----
   document.getElementById("refreshBtn").addEventListener("click", refresh);
-  refresh();
+  document.getElementById("autoBtn").addEventListener("click", () => setAuto(!autoOn, true));
+  document.querySelectorAll(".vt-btn").forEach((b) => {
+    b.addEventListener("click", () => setCols(b.getAttribute("data-cols"), true));
+  });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") refresh();
+    if (document.visibilityState === "visible") {
+      scheduleAuto();
+      refresh();
+    } else {
+      clearAuto(); // pause auto refresh while hidden
+    }
   });
+
+  scheduleAuto();
+  refresh();
 })();
 </script>
 </body>

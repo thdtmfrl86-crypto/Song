@@ -336,12 +336,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildSnapshot(): JSONObject {
-        // 1. Indices + top 40 rising themes in parallel
+        // 1. Indices + top 50 rising themes in parallel
         val fKospi = executor.submit(Callable { fetchIndexBasic("KOSPI") })
         val fKosdaq = executor.submit(Callable { fetchIndexBasic("KOSDAQ") })
         val fThemes = executor.submit(
             Callable {
-                fetchJson("https://m.stock.naver.com/api/stocks/theme?page=1&pageSize=40", 6000)
+                fetchJson("https://m.stock.naver.com/api/stocks/theme?page=1&pageSize=50", 6000)
             }
         )
 
@@ -355,10 +355,10 @@ class MainActivity : AppCompatActivity() {
             val g = groupsArr.optJSONObject(i) ?: continue
             if (isExcludedTheme(optStr(g, "name"))) continue
             groups.add(g)
-            if (groups.size >= 28) break
+            if (groups.size >= 36) break
         }
 
-        // 2. Fetch details of candidate themes in parallel
+        // 2. Fetch details of top 36 candidate themes in parallel
         val detailFutures = groups.map { g ->
             executor.submit(Callable { fetchThemeDetail(g) })
         }
@@ -391,13 +391,13 @@ class MainActivity : AppCompatActivity() {
         }
         details.sortByDescending { it.score }
 
-        // 3. Pick 6 DISTINCT strong themes with real liquid leaders
+        // 3. Pick 8 DISTINCT strong themes with real liquid leaders
         val picked = ArrayList<PickedTheme>()
         val usedCodes = HashSet<String>()
         val usedKeywords = HashSet<String>()
 
         for (th in details) {
-            if (picked.size >= 6) break
+            if (picked.size >= 8) break
             val baseName = cleanThemeName(th.name)
             val top4 = th.top4
             if (top4.size < 2) continue
@@ -426,11 +426,11 @@ class MainActivity : AppCompatActivity() {
             usedKeywords.add(shortKey)
         }
 
-        // Fallback if strict filter returned fewer than 6
-        if (picked.size < 6) {
+        // Fallback if strict filter returned fewer than 8
+        if (picked.size < 8) {
             val existingNos = picked.map { it.no }.toSet()
             for (th in details) {
-                if (picked.size >= 6) break
+                if (picked.size >= 8) break
                 if (th.no in existingNos) continue
                 val top4 = th.top4
                 if (top4.isEmpty()) continue
