@@ -230,6 +230,16 @@
     gap: 6px;
     min-width: 0;
   }
+  .ctrl-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  /* v1.7.1 탭별 설정 분리: 주도주 탭 = 시세 새로고침만, 조건검색 탭 = 자동검색 주기·소리·테스트만 */
+  body[data-tab="leading"] .scan-only { display: none !important; }
+  body[data-tab="scan"] .leading-only { display: none !important; }
   .btn-refresh,
   .btn-auto {
     height: 36px;
@@ -1065,18 +1075,80 @@
   .rec-sub { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rec-empty { padding: 10px 9px; font-size: 11.5px; color: var(--muted); }
 
+  /* v1.7.1 바텀시트 뉴스(최대 8건) · 공시(최대 5건) 분리 표시 */
   .sheet-news { margin-bottom: 12px; }
   .sheet-news[hidden] { display: none; }
-  .sheet-news-title { font-size: 11.5px; font-weight: 800; color: var(--muted); margin-bottom: 4px; }
-  .sheet-news-item { font-size: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); display: flex; gap: 5px; align-items: baseline; }
+  .sheet-news-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .sn-filters {
+    display: inline-flex;
+    height: 28px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .sn-filter {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 0 10px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sn-filter + .sn-filter { border-left: 1px solid var(--line-strong); }
+  .sn-filter.active { background: var(--scan-head); color: var(--scan-text); }
+  .sn-status { font-size: 10.5px; color: var(--muted); flex-shrink: 0; }
+  .sheet-news-scroll {
+    max-height: 220px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    border-top: 1px solid var(--line);
+  }
+  .sn-sec-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--muted);
+    margin: 8px 0 2px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sn-sec-count { font-weight: 700; }
+  .sheet-news-item {
+    display: flex;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    font-family: inherit;
+    color: var(--text);
+    font-size: 12px;
+    padding: 6px 0;
+    gap: 5px;
+    align-items: baseline;
+    cursor: pointer;
+  }
   .sheet-news-item:last-child { border-bottom: 0; }
-  .sheet-news-item .sn-type { flex-shrink: 0; font-size: 10px; font-weight: 800; padding: 1px 4px; border-radius: 4px; background: var(--surface-sub); border: 1px solid var(--line); color: var(--muted); }
-  .sheet-news-item .sn-type.risk { background: #dc2626; color: #fff; border-color: #b91c1c; }
+  .sheet-news-item:active { opacity: 0.65; }
+  .sheet-news-item .sn-risk { flex-shrink: 0; font-size: 12px; color: #dc2626; }
   .sheet-news-item .sn-title { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sheet-news-item .sn-when { flex-shrink: 0; font-size: 10px; color: var(--muted); }
+  .sheet-news-item.risk-title .sn-title { color: #dc2626; font-weight: 700; }
+  .sheet-news-item .sn-when { flex-shrink: 0; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .sheet-news-item .sn-link { flex-shrink: 0; font-size: 10px; color: var(--muted); }
+  .sn-empty, .sn-loading { font-size: 11.5px; color: var(--muted); padding: 8px 0 4px; }
 </style>
 </head>
-<body>
+<body data-tab="leading">
   <div class="wrap">
     <div class="mkt-bar" id="mktBar" aria-label="시장 요약"><span class="mkt-item"><span class="mkt-label">시장</span> 불러오는 중…</span></div>
     <header class="topbar">
@@ -1087,12 +1159,14 @@
         </div>
       </div>
       <div class="ctrl-row">
-        <button class="btn-refresh" id="refreshBtn" type="button" aria-label="새로고침">↻ 새로고침</button>
-        <button class="btn-auto on" id="autoBtn" type="button" aria-pressed="true">자동 30초 ON</button>
-        <div class="view-toggle" role="group" aria-label="시세 새로고침 주기">
-          <button type="button" class="vt-btn rt-btn" data-auto-ms="5000" aria-pressed="false">5초</button>
-          <button type="button" class="vt-btn rt-btn" data-auto-ms="15000" aria-pressed="false">15초</button>
-          <button type="button" class="vt-btn rt-btn active" data-auto-ms="30000" aria-pressed="true">30초</button>
+        <div class="ctrl-group leading-only" id="leadingCtrl" role="group" aria-label="주도주 시세 새로고침 설정">
+          <button class="btn-refresh" id="refreshBtn" type="button" aria-label="새로고침">↻ 새로고침</button>
+          <button class="btn-auto on" id="autoBtn" type="button" aria-pressed="true">자동 30초 ON</button>
+          <div class="view-toggle" role="group" aria-label="시세 새로고침 주기">
+            <button type="button" class="vt-btn rt-btn" data-auto-ms="5000" aria-pressed="false">5초</button>
+            <button type="button" class="vt-btn rt-btn" data-auto-ms="15000" aria-pressed="false">15초</button>
+            <button type="button" class="vt-btn rt-btn active" data-auto-ms="30000" aria-pressed="true">30초</button>
+          </div>
         </div>
         <div class="view-toggle" role="group" aria-label="보기 전환">
           <button type="button" class="vt-btn" data-cols="1" aria-pressed="false">1열</button>
@@ -1109,7 +1183,7 @@
       </div>
     </header>
 
-    <section class="autoscan" id="autoScanBar" aria-label="자동검색">
+    <section class="autoscan scan-only" id="autoScanBar" aria-label="자동검색">
       <div class="as-row1">
         <button class="btn-scan-auto on" id="scanAutoBtn" type="button" aria-pressed="true">자동검색 ON</button>
         <button class="btn-scan" id="scanBtn" type="button" aria-label="지금 바로 스캔">↻ 스캔</button>
@@ -1157,7 +1231,17 @@
         <div class="chart-wrap"><img id="shChartImg" class="chart-img" alt="종목 차트" referrerpolicy="no-referrer"></div>
       </div>
       <div class="sheet-grid" id="shGrid"></div>
-      <div class="sheet-news" id="shNews" hidden></div>
+      <div class="sheet-news" id="shNews" hidden>
+        <div class="sheet-news-head">
+          <div class="sn-filters" role="group" aria-label="뉴스·공시 보기">
+            <button type="button" class="sn-filter active" data-sn-filter="all" aria-pressed="true">전체</button>
+            <button type="button" class="sn-filter" data-sn-filter="news" aria-pressed="false">📰 뉴스</button>
+            <button type="button" class="sn-filter" data-sn-filter="disc" aria-pressed="false">📋 공시</button>
+          </div>
+          <span class="sn-status" id="shNewsStatus"></span>
+        </div>
+        <div class="sheet-news-scroll" id="shNewsScroll"><div id="shNewsBody"></div></div>
+      </div>
       <div class="sheet-actions">
         <button class="btn-ki" id="shKoreaInvest" type="button" aria-label="한국투자증권 앱 열기"><span>한국투자증권 열기</span><span class="ki-sub">코드 자동 복사</span></button>
         <button class="btn-close" id="shClose" type="button">닫기</button>
@@ -1523,6 +1607,9 @@
 
   function setTab(tab, save) {
     activeTab = tab === "scan" ? "scan" : "leading";
+    // v1.7.1 탭별 설정 분리: 주도주 탭은 시세 새로고침만, 조건검색 탭은 자동검색 주기·소리·테스트만 보인다.
+    // (자동검색 타이머·알림·소리는 탭과 무관하게 계속 돈다)
+    document.body.setAttribute("data-tab", activeTab);
     document.querySelectorAll(".tab-btn").forEach((b) => {
       const on = b.getAttribute("data-tab") === activeTab;
       b.classList.toggle("active", on);
@@ -2053,6 +2140,208 @@
     img.src = chartUrl(sheetChartCode, type);
   }
 
+  // ----- v1.7.1 바텀시트 뉴스 8건 · 공시 5건 실시간 조회 -----
+  const SHEET_NEWS_MAX = 8;
+  const SHEET_DISC_MAX = 5;
+  const SHEET_INFO_TTL_MS = 60000;
+  const RISK_KEYWORDS = [
+    "유상증자", "전환사채", "투자경고", "투자위험", "단기과열", "매매거래정지",
+    "감자", "상장폐지", "불성실공시", "최대주주 변경", "최대주주변경"
+  ];
+  const RISK_LATIN_RE = /(^|[^A-Za-z])(CB|BW)([^A-Za-z]|$)/;
+  const sheetInfoCache = {};
+  let sheetInfoFilter = "all";
+  let sheetInfoLoadingCode = "";
+  let sheetInfoErrorCode = "";
+  let sheetFallbackInfo = null;
+  let sheetFallbackCode = "";
+
+  function isRiskText(title) {
+    const t = String(title || "");
+    for (let i = 0; i < RISK_KEYWORDS.length; i++) {
+      if (t.indexOf(RISK_KEYWORDS[i]) >= 0) return true;
+    }
+    return RISK_LATIN_RE.test(t);
+  }
+
+  function normSheetInfoItems(raw, type) {
+    const out = [];
+    if (!Array.isArray(raw)) return out;
+    raw.forEach((it) => {
+      if (!it) return;
+      const title = String(it.title || "").trim();
+      if (!title) return;
+      out.push({
+        type: type,
+        title: title,
+        when: String(it.when || ""),
+        url: String(it.url || ""),
+        risk: it.risk === true || isRiskText(title),
+      });
+    });
+    return out;
+  }
+
+  function sheetInfoFromRiskItems(s) {
+    const items = Array.isArray(s.riskItems) ? s.riskItems : [];
+    const news = [];
+    const disc = [];
+    items.forEach((it) => {
+      if (!it || !it.title) return;
+      const isDisc = it.type === "공시";
+      const e = {
+        type: isDisc ? "disc" : "news",
+        title: String(it.title),
+        when: String(it.when || ""),
+        url: "",
+        risk: isRiskText(it.title),
+      };
+      if (isDisc) { if (disc.length < SHEET_DISC_MAX) disc.push(e); }
+      else if (news.length < SHEET_NEWS_MAX) news.push(e);
+    });
+    return { code: s.code || "", news: news, disclosures: disc, fetchedAt: 0 };
+  }
+
+  function getFreshSheetInfo(code) {
+    const c = sheetInfoCache[code];
+    if (c && (Date.now() - c.fetchedAt) < SHEET_INFO_TTL_MS) return c;
+    return null;
+  }
+
+  function sheetNewsUrl(code, it) {
+    if (it.url) return it.url;
+    const c = encodeURIComponent(code || "");
+    if (it.type === "disc" || it.type === "공시") return `https://m.stock.naver.com/domestic/stock/${c}/notice`;
+    return `https://m.stock.naver.com/domestic/stock/${c}/news`;
+  }
+
+  function sheetNewsRowHtml(code, it) {
+    const url = sheetNewsUrl(code, it);
+    const risk = !!it.risk;
+    return `<button type="button" class="sheet-news-item${risk ? " risk-title" : ""}" data-url="${escHtml(url)}">` +
+      (risk ? `<span class="sn-risk">⚠️</span>` : "") +
+      `<span class="sn-title">${escHtml(it.title || "")}</span>` +
+      `<span class="sn-when">${escHtml(it.when || "")}</span>` +
+      `<span class="sn-link">↗</span>` +
+      `</button>`;
+  }
+
+  function renderSheetNews() {
+    const box = document.getElementById("shNews");
+    const body = document.getElementById("shNewsBody");
+    const status = document.getElementById("shNewsStatus");
+    if (!box || !body) return;
+    const code = sheetChartCode || "";
+    if (!code) {
+      box.hidden = true;
+      body.innerHTML = "";
+      return;
+    }
+    box.hidden = false;
+    document.querySelectorAll(".sn-filter[data-sn-filter]").forEach((b) => {
+      const on = b.getAttribute("data-sn-filter") === sheetInfoFilter;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    const info = sheetInfoCache[code] || (sheetFallbackCode === code ? sheetFallbackInfo : null);
+    const loading = sheetInfoLoadingCode === code;
+    if (status) {
+      if (loading) status.textContent = "불러오는 중…";
+      else if (sheetInfoErrorCode === code) status.textContent = "불러오지 못했어";
+      else status.textContent = "";
+    }
+    if (!info) {
+      body.innerHTML = `<div class="sn-loading">${loading ? "뉴스 · 공시 불러오는 중…" : "뉴스 · 공시를 불러오지 못했어"}</div>`;
+      return;
+    }
+    const news = info.news.slice(0, SHEET_NEWS_MAX);
+    const disc = info.disclosures.slice(0, SHEET_DISC_MAX);
+    let html = "";
+    if (sheetInfoFilter !== "disc") {
+      html += `<div class="sn-sec-title">📰 뉴스 <span class="sn-sec-count">${news.length}건</span></div>`;
+      html += news.length
+        ? news.map((it) => sheetNewsRowHtml(code, it)).join("")
+        : `<div class="sn-empty">최근 뉴스 없음</div>`;
+    }
+    if (sheetInfoFilter !== "news") {
+      html += `<div class="sn-sec-title">📋 공시 <span class="sn-sec-count">${disc.length}건</span></div>`;
+      html += disc.length
+        ? disc.map((it) => sheetNewsRowHtml(code, it)).join("")
+        : `<div class="sn-empty">최근 공시 없음</div>`;
+    }
+    body.innerHTML = html;
+  }
+
+  function requestStockInfo(code) {
+    sheetInfoLoadingCode = code;
+    sheetInfoErrorCode = "";
+    renderSheetNews();
+    if (window.AndroidBridge && typeof window.AndroidBridge.fetchStockInfo === "function") {
+      try {
+        window.AndroidBridge.fetchStockInfo(code);
+        return;
+      } catch (_) {}
+    }
+    sheetInfoLoadingCode = "";
+    sheetInfoErrorCode = code;
+    renderSheetNews();
+  }
+
+  function openSheetNews(s) {
+    const code = s.code || "";
+    sheetInfoFilter = "all";
+    sheetInfoLoadingCode = "";
+    sheetInfoErrorCode = "";
+    sheetFallbackInfo = null;
+    sheetFallbackCode = "";
+    if (!code) {
+      const box = document.getElementById("shNews");
+      if (box) box.hidden = true;
+      return;
+    }
+    const fresh = getFreshSheetInfo(code);
+    if (fresh) {
+      renderSheetNews();
+      return;
+    }
+    // 오래된 캐시가 없으면 스캔 결과의 공시·뉴스 3건을 먼저 보여 주고, 실시간 조회 결과로 채운다
+    if (!sheetInfoCache[code] && Array.isArray(s.riskItems) && s.riskItems.length) {
+      sheetFallbackInfo = sheetInfoFromRiskItems(s);
+      sheetFallbackCode = code;
+    }
+    requestStockInfo(code);
+  }
+
+  // Called from MainActivity via webView.evaluateJavascript("window.onStockInfo(...)")
+  window.onStockInfo = function(payload) {
+    let d = null;
+    try { d = typeof payload === "string" ? JSON.parse(payload) : payload; } catch (_) { d = null; }
+    if (!d || !d.code) return;
+    const code = String(d.code);
+    if (d.error) {
+      if (sheetInfoLoadingCode === code) sheetInfoLoadingCode = "";
+      if (sheetChartCode === code) {
+        sheetInfoErrorCode = code;
+        const bd = document.getElementById("backdrop");
+        if (bd && bd.classList.contains("open")) renderSheetNews();
+      }
+      return;
+    }
+    sheetInfoCache[code] = {
+      code: code,
+      news: normSheetInfoItems(d.news, "news").slice(0, SHEET_NEWS_MAX),
+      disclosures: normSheetInfoItems(d.disclosures, "disc").slice(0, SHEET_DISC_MAX),
+      fetchedAt: Date.now(),
+    };
+    if (sheetInfoLoadingCode === code) sheetInfoLoadingCode = "";
+    if (sheetInfoErrorCode === code) sheetInfoErrorCode = "";
+    if (sheetFallbackCode === code) { sheetFallbackInfo = null; sheetFallbackCode = ""; }
+    const bd = document.getElementById("backdrop");
+    if (sheetChartCode === code && bd && bd.classList.contains("open")) {
+      renderSheetNews();
+    }
+  };
+
   function openSheet(s, themeName) {
     const isRecord = !!s.record;
     const cls = Number(s.rate || 0) >= 0 ? "var(--up)" : "var(--down)";
@@ -2100,22 +2389,8 @@
     }
     document.getElementById("shGrid").innerHTML = gridHtml;
 
-    const newsBox = document.getElementById("shNews");
-    if (newsBox) {
-      const items = Array.isArray(s.riskItems) ? s.riskItems.slice(0, 3) : [];
-      if (items.length) {
-        newsBox.hidden = false;
-        newsBox.innerHTML = `<div class="sheet-news-title">최근 공시 · 뉴스 (최대 3건)</div>` +
-          items.map((it) => {
-            const isRisk = (it.type === "공시" && s.riskHas) || (s.riskHas && it.type !== "공시");
-            return `<div class="sheet-news-item"><span class="sn-type${isRisk ? " risk" : ""}">${escHtml(it.type || "")}</span>` +
-              `<span class="sn-title">${escHtml(it.title || "")}</span><span class="sn-when">${escHtml(it.when || "")}</span></div>`;
-          }).join("");
-      } else {
-        newsBox.hidden = true;
-        newsBox.innerHTML = "";
-      }
-    }
+    // v1.7.1 뉴스(최대 8건) · 공시(최대 5건) — 캐시가 없거나 오래됐으면 실시간 조회로 채운다
+    openSheetNews(s);
 
     document.getElementById("shNaver").href = `https://m.stock.naver.com/domestic/stock/${encodeURIComponent(s.code)}/total`;
     document.getElementById("backdrop").classList.add("open");
@@ -2124,6 +2399,30 @@
   document.getElementById("shClose").addEventListener("click", () => {
     document.getElementById("backdrop").classList.remove("open");
   });
+  // v1.7.1 뉴스 · 공시 필터 칩 (전체 | 뉴스 | 공시)
+  document.querySelectorAll(".sn-filter[data-sn-filter]").forEach((b) => {
+    b.addEventListener("click", () => {
+      sheetInfoFilter = b.getAttribute("data-sn-filter") || "all";
+      renderSheetNews();
+    });
+  });
+  // 뉴스 · 공시 항목 터치 → 외부 브라우저로 원문 열기
+  const shNewsBodyEl = document.getElementById("shNewsBody");
+  if (shNewsBodyEl) {
+    shNewsBodyEl.addEventListener("click", (e) => {
+      let el = e.target;
+      while (el && el !== shNewsBodyEl && !(el.classList && el.classList.contains("sheet-news-item"))) {
+        el = el.parentElement;
+      }
+      if (!el || el === shNewsBodyEl) return;
+      const url = el.getAttribute("data-url") || "";
+      if (!url) return;
+      if (window.AndroidBridge && typeof window.AndroidBridge.openExternal === "function") {
+        try { window.AndroidBridge.openExternal(url); return; } catch (_) {}
+      }
+      try { window.open(url, "_blank"); } catch (_) {}
+    });
+  }
   document.querySelectorAll(".chart-tab[data-chart]").forEach((b) => {
     b.addEventListener("click", () => loadSheetChart(b.getAttribute("data-chart")));
   });

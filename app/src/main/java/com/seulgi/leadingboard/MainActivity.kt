@@ -93,6 +93,10 @@ class MainActivity : AppCompatActivity() {
     private var lastTopThemeCodes: Set<String> = emptySet()
     private val riskCache = ConcurrentHashMap<String, RiskInfo>()
     private val investorCache = ConcurrentHashMap<String, Pair<Long, Long?>>()
+
+    // ----- v1.7.1 종목 상세 뉴스(최대 8건) · 공시(최대 5건) 실시간 조회 캐시 -----
+    private val stockInfoCache = ConcurrentHashMap<String, StockInfo>()
+    private val stockInfoInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private var testPlayer: MediaPlayer? = null
     private var fallbackRingtone: Ringtone? = null
 
@@ -149,6 +153,59 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openKoreaInvest(code: String, name: String) {
             runOnUiThread { launchKoreaInvest(code, name) }
+        }
+
+        // v1.7.1 종목 상세: 뉴스 최대 8건 · 공시 최대 5건을 비동기 조회해 window.onStockInfo(json)로 돌려준다.
+        // 캐시(60초)가 있으면 즉시 반환. JS에서 팝업을 열 때마다 호출된다.
+        @JavascriptInterface
+        fun fetchStockInfo(code: String) {
+            val c = code.trim()
+            if (c.isEmpty() || !c.matches(Regex("^[0-9A-Za-z]{6}$"))) {
+                postStockInfo(JSONObject().apply {
+                    put("code", c)
+                    put("error", "invalid code")
+                    put("news", JSONArray())
+                    put("disclosures", JSONArray())
+                })
+                return
+            }
+            val cached = stockInfoCache[c]
+            if (cached != null && cached.error.isEmpty() && System.currentTimeMillis() - cached.ts < STOCK_INFO_CACHE_MS) {
+                postStockInfo(buildStockInfoJson(c, cached))
+                return
+            }
+            // 같은 종목을 연달아 눌러도 중복 요청은 1번만 (진행 중인 요청 결과가 콜백으로 간다)
+            if (!stockInfoInFlight.add(c)) return
+            executor.execute {
+                try {
+                    val info = loadStockInfo(c)
+                    if (info.error.isEmpty()) stockInfoCache[c] = info
+                    postStockInfo(buildStockInfoJson(c, info))
+                } catch (e: Exception) {
+                    postStockInfo(JSONObject().apply {
+                        put("code", c)
+                        put("error", e.message ?: e.javaClass.simpleName)
+                        put("news", JSONArray())
+                        put("disclosures", JSONArray())
+                    })
+                } finally {
+                    stockInfoInFlight.remove(c)
+                }
+            }
+        }
+
+        // 뉴스·공시 원문 링크를 외부 브라우저로 연다 (http/https만 허용)
+        @JavascriptInterface
+        fun openExternal(url: String) {
+            val u = url.trim()
+            if (!u.startsWith("https://") && !u.startsWith("http://")) return
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "링크를 열 수 없어", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -1623,13 +1680,115 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // v1.7.1: 같은 날(KST)이면 HH:mm, 아니면 MM.dd
     private fun formatWhen(ms: Long): String {
         if (ms <= 0L) return ""
+        val dayFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = kst }
         val now = System.currentTimeMillis()
-        return if (now - ms < 24L * 3600 * 1000) {
+        return if (dayFmt.format(Date(now)) == dayFmt.format(Date(ms))) {
             SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = kst }.format(Date(ms))
         } else {
             SimpleDateFormat("MM.dd", Locale.US).apply { timeZone = kst }.format(Date(ms))
+        }
+    }
+
+    // ----- v1.7.1 종목 상세 뉴스·공시 (팝업 실시간 채우기) -----
+    private class StockInfo(
+        val news: JSONArray,
+        val disclosures: JSONArray,
+        val ts: Long,
+        val error: String = ""
+    )
+
+    // 공시: m.stock.naver.com/api/stock/{code}/disclosure (JSONArray, disclosureId 있음)
+    //   → 원문 상세 https://m.stock.naver.com/domestic/stock/{code}/notice/{disclosureId} (실제 200 확인)
+    // 뉴스: m.stock.naver.com/api/news/stock/{code}?page=1&pageSize=12 (그룹{items}, mobileNewsUrl 있음)
+    private fun loadStockInfo(code: String): StockInfo {
+        var discOk = false
+        var newsOk = false
+        val discList = ArrayList<JSONObject>()
+        val newsList = ArrayList<JSONObject>()
+        val noticeFallback = "https://m.stock.naver.com/domestic/stock/$code/notice"
+        try {
+            val arr = fetchJsonArray("https://m.stock.naver.com/api/stock/$code/disclosure", 6000)
+            discOk = true
+            val limit = min(arr.length(), 20)
+            for (i in 0 until limit) {
+                if (discList.size >= 5) break
+                val o = arr.optJSONObject(i) ?: continue
+                val t = htmlUnescape(optStr(o, "title")).trim()
+                if (t.isEmpty()) continue
+                val ms = parseDateTimeMs(optStr(o, "datetime"))
+                val did = optStr(o, "disclosureId")
+                discList.add(JSONObject().apply {
+                    put("type", "공시")
+                    put("title", t)
+                    put("when", formatWhen(ms))
+                    put("ms", ms)
+                    put("url", if (did.isNotEmpty()) "https://m.stock.naver.com/domestic/stock/$code/notice/$did" else noticeFallback)
+                    put("risk", isRiskTitle(t))
+                })
+            }
+            discList.sortByDescending { it.optLong("ms", 0L) }
+        } catch (_: Exception) {
+        }
+        try {
+            val groups = fetchJsonArray("https://m.stock.naver.com/api/news/stock/$code?page=1&pageSize=12", 6000)
+            newsOk = true
+            val seen = HashSet<String>()
+            val newsFallback = "https://m.stock.naver.com/domestic/stock/$code/news"
+            for (i in 0 until groups.length()) {
+                if (newsList.size >= 8) break
+                val g = groups.optJSONObject(i) ?: continue
+                val items = g.optJSONArray("items") ?: continue
+                for (j in 0 until items.length()) {
+                    if (newsList.size >= 8) break
+                    val o = items.optJSONObject(j) ?: continue
+                    val t = htmlUnescape(optStr(o, "title")).trim()
+                    if (t.isEmpty()) continue
+                    val key = optStr(o, "id").ifEmpty { t }
+                    if (!seen.add(key)) continue
+                    val ms = parseDateTimeMs(optStr(o, "datetime"))
+                    newsList.add(JSONObject().apply {
+                        put("type", "뉴스")
+                        put("title", t)
+                        put("when", formatWhen(ms))
+                        put("ms", ms)
+                        put("url", optStr(o, "mobileNewsUrl").ifEmpty { newsFallback })
+                        put("risk", isRiskTitle(t))
+                        put("office", optStr(o, "officeName"))
+                    })
+                }
+            }
+            newsList.sortByDescending { it.optLong("ms", 0L) }
+        } catch (_: Exception) {
+        }
+        val newsJson = JSONArray()
+        for (n in newsList) newsJson.put(n)
+        val discJson = JSONArray()
+        for (d in discList) discJson.put(d)
+        val err = if (!discOk && !newsOk) "network" else ""
+        return StockInfo(newsJson, discJson, System.currentTimeMillis(), err)
+    }
+
+    private fun buildStockInfoJson(code: String, info: StockInfo): JSONObject =
+        JSONObject().apply {
+            put("code", code)
+            put("ts", info.ts)
+            put("news", info.news)
+            put("disclosures", info.disclosures)
+            if (info.error.isNotEmpty()) put("error", info.error)
+        }
+
+    private fun postStockInfo(obj: JSONObject) {
+        val quoted = JSONObject.quote(obj.toString())
+        runOnUiThread {
+            if (!isDestroyed && ::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.onStockInfo && window.onStockInfo($quoted);",
+                    null
+                )
+            }
         }
     }
 
@@ -2100,6 +2259,7 @@ class MainActivity : AppCompatActivity() {
         private val SCAN_INTERVAL_SECS = listOf(10, 30, 60, 180, 300)
         private const val RISK_CACHE_MS = 15L * 60 * 1000
         private const val INVESTOR_CACHE_MS = 5L * 60 * 1000
+        private const val STOCK_INFO_CACHE_MS = 60L * 1000
         private val RISK_KEYWORDS = listOf(
             "유상증자", "전환사채", "투자경고", "투자위험", "단기과열", "매매거래정지",
             "감자", "상장폐지", "불성실공시", "최대주주 변경", "최대주주변경"
