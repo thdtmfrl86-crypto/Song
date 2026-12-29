@@ -1734,6 +1734,102 @@
     .hm-kis-cash b { color: #5eead4; }
   }
 
+  /* ================= v2.0.1 제비용(세금·수수료) 포함 반영 ================= */
+  .hm-fee-row { display: flex; align-items: center; gap: 6px; margin: 0 0 7px; min-width: 0; }
+  .hm-fee-chip {
+    flex-shrink: 0;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 12px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-sub);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .hm-fee-chip:active { opacity: 0.75; }
+  .hm-fee-chip.on { background: rgba(45, 212, 191, 0.16); border-color: #2dd4bf; color: #0f766e; }
+  .hm-fee-note {
+    min-width: 0;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hm-sum-grid.fee .hm-kv-k { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; min-height: 25px; }
+  .hm-sum-fee {
+    margin-top: 6px;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hm-badge.fee { background: rgba(45, 212, 191, 0.14); color: #0f766e; border-color: #2dd4bf; }
+  .hm-fee-amt { font-weight: 700; color: var(--muted); }
+  .fee-tag {
+    font-size: 9px;
+    font-weight: 800;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgba(45, 212, 191, 0.14);
+    color: #0f766e;
+    border: 1px solid #2dd4bf;
+    vertical-align: middle;
+  }
+  .fee-settings {
+    margin: 4px 0 10px;
+    padding: 8px 9px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--surface-sub);
+  }
+  .fee-settings-title { font-size: 11px; font-weight: 800; color: var(--text); margin-bottom: 6px; }
+  .fee-settings-title span { font-size: 10px; font-weight: 700; color: var(--muted); }
+  .fee-settings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .fee-settings-grid label { display: block; min-width: 0; font-size: 9.5px; font-weight: 800; color: var(--muted); line-height: 1.25; }
+  .fee-settings-grid input {
+    width: 100%;
+    height: 32px;
+    margin-top: 2px;
+    border-radius: 7px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    padding: 0 6px;
+    outline: none;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  .fee-settings-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 6px; margin-top: 6px; min-width: 0; }
+  .fee-settings-sum {
+    min-width: 0;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fee-settings-btns { display: inline-flex; gap: 4px; flex-shrink: 0; margin-left: auto; }
+  .fee-settings .hm-picked { margin: 4px 0 0; }
+  @media (prefers-color-scheme: dark) {
+    .hm-fee-chip.on, .hm-badge.fee, .fee-tag { color: #5eead4; }
+  }
+
   /* ================= v1.9 뉴스·일정 탭 ================= */
   .news-chips {
     display: inline-flex;
@@ -2150,6 +2246,23 @@
       </div>
       <div class="kis-note">100% 조회 전용(주문 불가) · 키는 이 폰 내부에만 암호화 저장되며 외부로 전송되지 않습니다.</div>
       <div class="hm-picked" id="kisMsg"></div>
+      <!-- v2.0.1 제비용(세금·수수료) 계산 설정 — 영업점 계좌·이벤트 우대 계좌도 맞춤 가능 -->
+      <div class="fee-settings" id="feeSettings">
+        <div class="fee-settings-title">제비용 계산 설정 <span>(% · 기본: 2026 한국투자증권 온라인)</span></div>
+        <div class="fee-settings-grid">
+          <label for="feeBuyPct">매수 수수료 %<input id="feeBuyPct" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="0.0140527"></label>
+          <label for="feeSellPct">매도 수수료 %<input id="feeSellPct" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="0.0140527"></label>
+          <label for="feeTaxPct">매도 세금 %<input id="feeTaxPct" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="0.20"></label>
+        </div>
+        <div class="fee-settings-row">
+          <span class="fee-settings-sum" id="feeSettingsSum"></span>
+          <span class="fee-settings-btns">
+            <button type="button" class="btn-mini" id="feeApplyBtn">적용</button>
+            <button type="button" class="btn-mini" id="feeResetBtn">기본값 복원</button>
+          </span>
+        </div>
+        <div class="hm-picked" id="feeMsg"></div>
+      </div>
       <div class="sheet-actions">
         <button type="button" class="btn-primary" id="kisSaveBtn">저장</button>
         <button type="button" class="btn-danger" id="kisClearBtn">연동 해제</button>
@@ -2169,6 +2282,11 @@
   const LS_SCAN_SEC = "leadingboard.scanIntervalSec";
   const LS_TAB = "leadingboard.tab";
   const LS_HOLDINGS = "leadingboard.holdings";
+  // v2.0.1 제비용(매도 거래세 + 매수/매도 온라인 수수료) 포함 표시 — 기본 ON, 요율은 % 단위
+  const LS_FEE_ENABLED = "leadingboard.feeEnabled";
+  const LS_FEE_RATES = "leadingboard.feeRates";
+  const FEE_DEFAULT_RATES = { buy: 0.0140527, sell: 0.0140527, tax: 0.20 }; // 2026 한국투자증권 온라인(뱅키스) 국내주식
+  const FEE_RATE_MAX = 5; // 입력 허용 최대 요율(%)
   const AUTO_MS_OPTIONS = [5000, 15000, 30000];
   const SCAN_SEC_OPTIONS = [10, 30, 60, 180, 300];
 
@@ -2298,6 +2416,9 @@
   let kisSummary = loadKisSummary();   // {dncaTotAmt, totEvluAmt, ..., ts} — localStorage 캐시
   let kisSyncInFlight = false;
   let kisLastError = "";
+  // ----- v2.0.1 제비용(세금·수수료) 포함 계산 상태 -----
+  let feeEnabled = loadFeeEnabled();   // 기본 true(ON), localStorage leadingboard.feeEnabled
+  let feeRates = loadFeeRates();       // {buy, sell, tax} % — localStorage leadingboard.feeRates
 
   const FORMULA_BADGE = {
     "세력_돌파": ["돌파", "b-breakout"],
@@ -4337,9 +4458,16 @@
       const hd = s.holding;
       const hpnl = Number(hd.pnl) || 0;
       const hcls = hpnl >= 0 ? "var(--up)" : "var(--down)";
+      const hFeeOn = !!hd.feeOn;
       gridHtml += `
       <div class="kv"><div class="kv-k">보유 평단 · 수량</div><div class="kv-v">${fmt(hd.avg)}원 · ${fmt(hd.qty)}주</div></div>
-      <div class="kv"><div class="kv-k">평가손익</div><div class="kv-v" style="color:${hcls}">${hpnl >= 0 ? "+" : "-"}${fmt(Math.abs(hpnl))}원 (${(hd.pct >= 0 ? "+" : "") + Number(hd.pct || 0).toFixed(2)}%)</div></div>`;
+      <div class="kv"><div class="kv-k">평가손익${hFeeOn ? " <span class=\"fee-tag\">세후</span>" : ""}</div><div class="kv-v" style="color:${hcls}">${hpnl >= 0 ? "+" : "-"}${fmt(Math.abs(hpnl))}원 (${(hd.pct >= 0 ? "+" : "") + Number(hd.pct || 0).toFixed(2)}%)</div></div>`;
+      if (hFeeOn) {
+        gridHtml += `
+      <div class="kv"><div class="kv-k">매수원금(제비용 포함)</div><div class="kv-v">${fmt(hd.cost)}원</div></div>
+      <div class="kv"><div class="kv-k">예상 실수령 평가금액</div><div class="kv-v">${fmt(hd.value)}원</div></div>
+      <div class="kv" style="grid-column:1/-1"><div class="kv-k">세금·수수료 포함</div><div class="kv-v" style="font-size:12px">세후 기준 · 예상 제비용 -${fmt(hd.feeAmt)}원</div></div>`;
+      }
       if (hd.target > 0) gridHtml += `<div class="kv"><div class="kv-k">목표가</div><div class="kv-v">${fmt(hd.target)}원</div></div>`;
       if (hd.stop > 0) gridHtml += `<div class="kv"><div class="kv-k">손절가</div><div class="kv-v">${fmt(hd.stop)}원</div></div>`;
     }
@@ -4507,6 +4635,47 @@
     if (cp > 0 && h.stop > 0 && cp <= h.stop) return { key: "stop", cls: "stop", text: "⚠️ 손절 이탈" };
     return { key: "watch", cls: "watch", text: "관심" };
   }
+  // ----- v2.0.1 제비용(세금·수수료) 계산 도우미 -----
+  function feeRateValidNum(v) {
+    const n = Number(v);
+    return (isFinite(n) && n >= 0 && n <= FEE_RATE_MAX) ? n : null;
+  }
+  function loadFeeEnabled() {
+    try { return localStorage.getItem(LS_FEE_ENABLED) !== "0"; } catch (_) { return true; }
+  }
+  function saveFeeEnabled() {
+    try { localStorage.setItem(LS_FEE_ENABLED, feeEnabled ? "1" : "0"); } catch (_) {}
+  }
+  function loadFeeRates() {
+    const out = { buy: FEE_DEFAULT_RATES.buy, sell: FEE_DEFAULT_RATES.sell, tax: FEE_DEFAULT_RATES.tax };
+    try {
+      const raw = localStorage.getItem(LS_FEE_RATES);
+      if (!raw) return out;
+      const o = JSON.parse(raw);
+      if (!o || typeof o !== "object") return out;
+      const b = feeRateValidNum(o.buy), s = feeRateValidNum(o.sell), t = feeRateValidNum(o.tax);
+      if (b !== null) out.buy = b;
+      if (s !== null) out.sell = s;
+      if (t !== null) out.tax = t;
+      return out;
+    } catch (_) { return out; }
+  }
+  function saveFeeRates() {
+    try { localStorage.setItem(LS_FEE_RATES, JSON.stringify({ buy: feeRates.buy, sell: feeRates.sell, tax: feeRates.tax })); } catch (_) {}
+  }
+  function feeRateInputText(v) {
+    const n = Number(v);
+    if (!isFinite(n)) return "";
+    return String(Number(n.toFixed(7)));
+  }
+  function feePctText(v) {
+    const n = Number(v) || 0;
+    return String(Number(n.toFixed(4)));
+  }
+  function feeNoteText() {
+    return `매수 ${feePctText(feeRates.buy)}% · 매도 ${feePctText(feeRates.sell + feeRates.tax)}%`;
+  }
+
   function holdingMetrics(h) {
     const p = holdingsPrices[h.code] || null;
     const cp = p && p.cp > 0 ? p.cp : 0;
@@ -4514,21 +4683,58 @@
     const value = cp > 0 ? cp * h.qty : 0;
     const pnl = cp > 0 ? value - cost : 0;
     const pct = cp > 0 && cost > 0 ? (pnl / cost) * 100 : 0;
-    return { price: p, cp: cp, cost: cost, value: value, pnl: pnl, pct: pct };
+    // v2.0.1 세금·수수료 포함(세후): 매수원금에 매수 수수료를 더하고, 평가금액에서 매도 수수료·거래세를 뺀다
+    const bR = feeRates.buy / 100, sR = feeRates.sell / 100, tR = feeRates.tax / 100;
+    const costFee = Math.round(cost * (1 + bR));
+    const netValue = cp > 0 ? Math.round(value * (1 - sR - tR)) : 0;
+    const fpnl = cp > 0 ? netValue - costFee : 0;
+    const fpct = cp > 0 && costFee > 0 ? (fpnl / costFee) * 100 : 0;
+    const buyFee = Math.round(cost * bR);
+    const sellFee = cp > 0 ? Math.round(value * sR) : 0;
+    const taxAmt = cp > 0 ? Math.round(value * tR) : 0;
+    if (feeEnabled) {
+      return {
+        price: p, cp: cp, cost: costFee, value: netValue, pnl: fpnl, pct: fpct,
+        feeOn: true, grossCost: cost, grossValue: value,
+        feeAmt: cp > 0 ? buyFee + sellFee + taxAmt : 0, buyFee: buyFee, sellFee: sellFee, taxAmt: taxAmt
+      };
+    }
+    // OFF: 기존 세전 계산 그대로
+    return {
+      price: p, cp: cp, cost: cost, value: value, pnl: pnl, pct: pct,
+      feeOn: false, grossCost: cost, grossValue: value, feeAmt: 0, buyFee: 0, sellFee: 0, taxAmt: 0
+    };
   }
   function holdingsSummary() {
     let cost = 0, value = 0, incl = 0, priced = 0;
+    let feeAmt = 0, buyFee = 0, sellFee = 0, taxAmt = 0;
     holdings.forEach((h) => {
       if (h.exclude) return;
       incl++;
-      cost += h.avg * h.qty;
-      const p = holdingsPrices[h.code];
-      if (p && p.cp > 0) { value += p.cp * h.qty; priced++; }
+      const m = holdingMetrics(h);
+      cost += m.cost;
+      if (m.cp > 0) {
+        value += m.value;
+        priced++;
+        feeAmt += m.feeAmt;
+        buyFee += m.buyFee;
+        sellFee += m.sellFee;
+        taxAmt += m.taxAmt;
+      }
     });
     const allPriced = incl > 0 && priced === incl;
     const pnl = allPriced ? value - cost : 0;
     const pct = allPriced && cost > 0 ? (pnl / cost) * 100 : 0;
-    return { cost: cost, value: value, pnl: pnl, pct: pct, incl: incl, priced: priced, allPriced: allPriced };
+    return {
+      cost: cost, value: value, pnl: pnl, pct: pct, incl: incl, priced: priced, allPriced: allPriced,
+      feeOn: !!feeEnabled, feeAmt: feeAmt, buyFee: buyFee, sellFee: sellFee, taxAmt: taxAmt
+    };
+  }
+  function toggleFeeEnabled() {
+    feeEnabled = !feeEnabled;
+    saveFeeEnabled();
+    if (activeTab === "holdings") renderGrid();
+    return feeEnabled;
   }
   function signedWon(n) { return (n >= 0 ? "+" : "-") + fmt(Math.abs(Math.round(n))) + "원"; }
   function signedPct(p) { return (p >= 0 ? "+" : "") + Number(p || 0).toFixed(2) + "%"; }
@@ -4547,7 +4753,7 @@
       prev: p.prev || 0,
       tv_eok: p.tv_eok || 0,
       session: p.session || "KRX",
-      holding: { avg: h.avg, qty: h.qty, target: h.target, stop: h.stop, pnl: m.pnl, pct: m.pct }
+      holding: { avg: h.avg, qty: h.qty, target: h.target, stop: h.stop, pnl: m.pnl, pct: m.pct, feeOn: !!m.feeOn, cost: m.cost, value: m.value, feeAmt: m.feeAmt }
     }, "보유·관심");
   }
 
@@ -4572,6 +4778,13 @@
     badge.className = "hm-badge " + st.cls;
     badge.textContent = st.text;
     top.append(nm, cd, badge);
+    if (m.feeOn) {
+      const feeBadge = document.createElement("span");
+      feeBadge.className = "hm-badge fee";
+      feeBadge.setAttribute("title", "세금·수수료 포함(세후) 손익");
+      feeBadge.textContent = "세후";
+      top.appendChild(feeBadge);
+    }
     if (h.exclude) {
       const ex = document.createElement("span");
       ex.className = "hm-badge excl";
@@ -4623,6 +4836,12 @@
       plEl.className = "hm-pl";
     }
     sub.append(qtyEl, plEl);
+    if (m.feeOn && m.cp > 0) {
+      const fEl = document.createElement("span");
+      fEl.className = "hm-fee-amt";
+      fEl.textContent = `제비용 -${fmt(m.feeAmt)}원`;
+      sub.appendChild(fEl);
+    }
     if (h.target > 0) {
       const tEl = document.createElement("span");
       tEl.textContent = `목표 ${fmt(h.target)}원`;
@@ -4654,8 +4873,29 @@
     head.append(title, cnt);
     card.appendChild(head);
 
+    // v2.0.1 세금·수수료 포함 ON/OFF 토글 칩 (기본 ON · localStorage leadingboard.feeEnabled)
+    const feeRow = document.createElement("div");
+    feeRow.className = "hm-fee-row";
+    const feeBtn = document.createElement("button");
+    feeBtn.type = "button";
+    feeBtn.id = "hmFeeToggle";
+    feeBtn.className = "hm-fee-chip" + (feeEnabled ? " on" : "");
+    feeBtn.setAttribute("aria-pressed", feeEnabled ? "true" : "false");
+    feeBtn.textContent = "세금·수수료 포함 " + (feeEnabled ? "ON" : "OFF");
+    feeBtn.addEventListener("click", (e) => {
+      if (e && e.stopPropagation) e.stopPropagation();
+      toggleFeeEnabled();
+    });
+    const feeNote = document.createElement("span");
+    feeNote.className = "hm-fee-note";
+    feeNote.id = "hmFeeNote";
+    feeNote.textContent = feeNoteText();
+    feeNote.setAttribute("title", `매수 수수료 ${feeRates.buy}% · 매도 수수료 ${feeRates.sell}% · 매도 거래세 ${feeRates.tax}%`);
+    feeRow.append(feeBtn, feeNote);
+    card.appendChild(feeRow);
+
     const sg = document.createElement("div");
-    sg.className = "hm-sum-grid";
+    sg.className = "hm-sum-grid" + (feeEnabled ? " fee" : "");
     const mkKv = (label, value, cls, id) => {
       const kv = document.createElement("div"); kv.className = "hm-kv";
       const k = document.createElement("div"); k.className = "hm-kv-k"; k.textContent = label;
@@ -4668,12 +4908,32 @@
     const pnlCls = sum.allPriced ? (sum.pnl >= 0 ? "up" : "down") : "";
     const pnlText = !sum.incl ? "-" : (sum.allPriced ? `${signedWon(sum.pnl)} (${signedPct(sum.pct)})` : "시세 대기…");
     const valText = !sum.incl ? "-" : (sum.allPriced ? fmt(sum.value) + "원" : (sum.priced > 0 ? fmt(sum.value) + "원 (일부)" : "시세 대기…"));
-    sg.append(
-      mkKv("총 매수원금", sum.incl ? fmt(sum.cost) + "원" : "-", "", "hmSumCost"),
-      mkKv("평가금액", valText, "", "hmSumValue"),
-      mkKv("평가손익", pnlText, pnlCls, "hmSumPnl")
-    );
+    if (feeEnabled) {
+      // ON: 매수원금(제비용 포함) · 예상 실수령 평가금액 · 평가손익(세후)
+      sg.append(
+        mkKv("매수원금(제비용 포함)", sum.incl ? fmt(sum.cost) + "원" : "-", "", "hmSumCost"),
+        mkKv("예상 실수령 평가금액", valText, "", "hmSumValue"),
+        mkKv("평가손익", pnlText, pnlCls, "hmSumPnl")
+      );
+    } else {
+      // OFF: 기존 세전 계산 그대로
+      sg.append(
+        mkKv("총 매수원금", sum.incl ? fmt(sum.cost) + "원" : "-", "", "hmSumCost"),
+        mkKv("평가금액", valText, "", "hmSumValue"),
+        mkKv("평가손익", pnlText, pnlCls, "hmSumPnl")
+      );
+    }
     card.appendChild(sg);
+
+    // v2.0.1 예상 제비용 보조 줄: 합계 포함·시세 있는 종목의 매수 수수료 + 매도 수수료 + 매도 거래세
+    if (feeEnabled && sum.incl > 0 && sum.priced > 0) {
+      const feeLine = document.createElement("div");
+      feeLine.className = "hm-sum-fee";
+      feeLine.id = "hmSumFee";
+      feeLine.textContent = `예상 제비용 -${fmt(sum.feeAmt)}원 포함`;
+      feeLine.setAttribute("title", `매수 수수료 ${fmt(sum.buyFee)}원 + 매도 수수료 ${fmt(sum.sellFee)}원 + 매도 거래세 ${fmt(sum.taxAmt)}원`);
+      card.appendChild(feeLine);
+    }
 
     // v2.0 한투 잔고 동기화 보조 줄: 예수금 {금액}원 · HH:MM 동기화 (동기화·오류·진행 중일 때만)
     let kisLineText = "";
@@ -4686,6 +4946,8 @@
     } else if (kisSummary && isFinite(Number(kisSummary.dncaTotAmt))) {
       kisLineText = "예수금 " + fmt(Number(kisSummary.dncaTotAmt) || 0) + "원";
       if (kisSummary.ts) kisLineText += " · " + fmtTimeKst(kisSummary.ts) + " 동기화";
+      // v2.0.1 KIS output2 thdt_tlex_amt(금일제비용금액)가 있을 때만 함께 표기
+      if (Number(kisSummary.thdtTlexAmt) > 0) kisLineText += " · 금일 제비용 " + fmt(Number(kisSummary.thdtTlexAmt)) + "원";
     }
     if (kisLineText) {
       const cashLine = document.createElement("div");
@@ -5108,12 +5370,65 @@
     setVal("kisAppSecret", "");
     setVal("kisAccount", "");
     setKisMsg("", "");
+    fillFeeInputs();
+    setFeeMsg("", "");
     const b = document.getElementById("kisBackdrop");
     if (b) b.classList.add("open");
   }
   function closeKisModal() {
     const b = document.getElementById("kisBackdrop");
     if (b) b.classList.remove("open");
+  }
+  // ----- v2.0.1 제비용(세금·수수료) 계산 설정 — ⚙️ 한투연동 모달 하단 -----
+  function setFeeMsg(msg, kind) {
+    const el = document.getElementById("feeMsg");
+    if (!el) return;
+    el.className = "hm-picked" + (kind ? " " + kind : "");
+    el.textContent = msg || "";
+  }
+  function feeSettingsSumText() {
+    return `매도분 합계 ${feePctText(feeRates.sell + feeRates.tax)}% · 왕복 ${feePctText(feeRates.buy + feeRates.sell + feeRates.tax)}%`;
+  }
+  function updateFeeSettingsUi() {
+    const el = document.getElementById("feeSettingsSum");
+    if (el) el.textContent = feeSettingsSumText();
+  }
+  function fillFeeInputs() {
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setVal("feeBuyPct", feeRateInputText(feeRates.buy));
+    setVal("feeSellPct", feeRateInputText(feeRates.sell));
+    setVal("feeTaxPct", feeRateInputText(feeRates.tax));
+    updateFeeSettingsUi();
+  }
+  function parseFeeRateInput(id, label) {
+    const el = document.getElementById(id);
+    const raw = el ? String(el.value == null ? "" : el.value).trim().replace(/,/g, "") : "";
+    if (!/^\d+(\.\d+)?$/.test(raw)) return { ok: false, error: `${label}는 0~${FEE_RATE_MAX} 사이 숫자(%)로 입력해 줘` };
+    const n = Number(raw);
+    if (!isFinite(n) || n < 0 || n > FEE_RATE_MAX) return { ok: false, error: `${label}는 0~${FEE_RATE_MAX} 사이 숫자(%)여야 해` };
+    return { ok: true, value: n };
+  }
+  function applyFeeSettingsFromInputs() {
+    const b = parseFeeRateInput("feeBuyPct", "매수 수수료");
+    if (!b.ok) { setFeeMsg(b.error, "err"); return false; }
+    const s = parseFeeRateInput("feeSellPct", "매도 수수료");
+    if (!s.ok) { setFeeMsg(s.error, "err"); return false; }
+    const t = parseFeeRateInput("feeTaxPct", "매도 세금");
+    if (!t.ok) { setFeeMsg(t.error, "err"); return false; }
+    feeRates = { buy: b.value, sell: s.value, tax: t.value };
+    saveFeeRates();
+    fillFeeInputs();
+    setFeeMsg("제비용 요율을 저장했어", "ok");
+    if (activeTab === "holdings") renderGrid();
+    return true;
+  }
+  function resetFeeRatesToDefault() {
+    feeRates = { buy: FEE_DEFAULT_RATES.buy, sell: FEE_DEFAULT_RATES.sell, tax: FEE_DEFAULT_RATES.tax };
+    saveFeeRates();
+    fillFeeInputs();
+    setFeeMsg("기본 요율로 되돌렸어 (매수 0.0140527% · 매도 0.0140527% · 세금 0.20%)", "ok");
+    if (activeTab === "holdings") renderGrid();
+    return true;
   }
   function saveKisConfigFromModal() {
     const appKey = String(document.getElementById("kisAppKey").value || "").trim();
@@ -5249,6 +5564,7 @@
         pchsAmtSmtlAmt: Number(s.pchsAmtSmtlAmt) || 0,
         evluAmtSmtlAmt: Number(s.evluAmtSmtlAmt) || 0,
         evluPflsSmtlAmt: Number(s.evluPflsSmtlAmt) || 0,
+        thdtTlexAmt: Number(s.thdtTlexAmt) || 0,
         ts: Number(data.ts) || now
       };
       saveKisSummary();
@@ -5692,6 +6008,29 @@
     normKisItem: normKisItem
   };
 
+  // v2.0.1 제비용(세금·수수료) 포함 계산 API
+  window.__v201Api = {
+    getFeeState: function() {
+      return {
+        enabled: feeEnabled,
+        rates: { buy: feeRates.buy, sell: feeRates.sell, tax: feeRates.tax },
+        defaults: { buy: FEE_DEFAULT_RATES.buy, sell: FEE_DEFAULT_RATES.sell, tax: FEE_DEFAULT_RATES.tax }
+      };
+    },
+    setFeeEnabled: function(on) {
+      feeEnabled = !!on;
+      saveFeeEnabled();
+      if (activeTab === "holdings") renderGrid();
+      return feeEnabled;
+    },
+    toggleFeeEnabled: toggleFeeEnabled,
+    holdingMetrics: holdingMetrics,
+    holdingsSummary: holdingsSummary,
+    applyFeeSettingsFromInputs: applyFeeSettingsFromInputs,
+    resetFeeRatesToDefault: resetFeeRatesToDefault,
+    openKisModal: openKisModal
+  };
+
   function initV20Kis() {
     refreshKisStatus();
     const wire = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
@@ -5702,6 +6041,14 @@
     wire("kisSaveBtn", "click", saveKisConfigFromModal);
     wire("kisClearBtn", "click", clearKisConfigFromModal);
     wire("kisBackdrop", "click", (e) => { if (e && e.target && e.target.id === "kisBackdrop") closeKisModal(); });
+    // v2.0.1 제비용 계산 설정 (적용 버튼 · 입력칸 변경(blur) 시 자동 적용 · 기본값 복원)
+    wire("feeApplyBtn", "click", applyFeeSettingsFromInputs);
+    wire("feeResetBtn", "click", resetFeeRatesToDefault);
+    ["feeBuyPct", "feeSellPct", "feeTaxPct"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("change", applyFeeSettingsFromInputs);
+    });
+    fillFeeInputs();
   }
 
   function initV19Tabs() {

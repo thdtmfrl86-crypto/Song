@@ -2629,6 +2629,8 @@ class MainActivity : AppCompatActivity() {
             put("pchsAmtSmtlAmt", parseLong(o.opt("pchs_amt_smtl_amt"), 0L))
             put("evluAmtSmtlAmt", parseLong(o.opt("evlu_amt_smtl_amt"), 0L))
             put("evluPflsSmtlAmt", parseLong(o.opt("evlu_pfls_smtl_amt"), 0L))
+            // v2.0.1 금일제비용금액(수수료·세금, 참고 표시용) — 실제 제비용 계산은 앱의 요율 설정으로 한다
+            put("thdtTlexAmt", parseLong(o.opt("thdt_tlex_amt"), 0L))
         }
     }
 
