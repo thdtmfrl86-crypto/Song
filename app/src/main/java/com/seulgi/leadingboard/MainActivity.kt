@@ -13,6 +13,8 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -42,6 +44,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -83,6 +86,16 @@ class MainActivity : AppCompatActivity() {
     private var initialAutoScanStarted = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    // ----- v1.7 상태 -----
+    @Volatile
+    private var lastScanDurMs = 0L
+    @Volatile
+    private var lastTopThemeCodes: Set<String> = emptySet()
+    private val riskCache = ConcurrentHashMap<String, RiskInfo>()
+    private val investorCache = ConcurrentHashMap<String, Pair<Long, Long?>>()
+    private var testPlayer: MediaPlayer? = null
+    private var fallbackRingtone: Ringtone? = null
+
     // 앱이 백그라운드(화면 꺼짐·다른 앱)일 땐 JS 타이머가 멈출 수 있어
     // 15초마다 자동검색 ON · 장중 여부 · 경과 시간을 확인해 필요하면 자동 스캔한다.
     private val autoScanLoop = object : Runnable {
@@ -117,9 +130,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun setScanInterval(minutes: Int) {
-            val m = if (minutes == 1 || minutes == 3 || minutes == 5) minutes else 5
-            getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).edit().putInt("scan_interval_min", m).apply()
+        fun setScanInterval(seconds: Int) {
+            val s = if (seconds in SCAN_INTERVAL_SECS) seconds else 60
+            getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).edit().putInt("scan_interval_sec", s).apply()
         }
 
         @JavascriptInterface
@@ -409,6 +422,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun fetchJsonArray(url: String, timeoutMs: Int): JSONArray {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+            conn.setRequestProperty("Accept", "application/json, text/plain, */*")
+            conn.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9")
+            val code = conn.responseCode
+            if (code !in 200..299) throw IOException("HTTP $code for $url")
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            return JSONArray(body)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun optStr(o: JSONObject?, key: String, def: String = ""): String {
         if (o == null || !o.has(key)) return def
         val v = o.opt(key)
@@ -470,6 +502,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // v1.7 시장 바: 코스피·코스닥 외인/기관 순매수(억) 추이
+    private fun fetchIndexTrend(symbol: String): JSONObject = try {
+        val t = fetchJson("https://m.stock.naver.com/api/index/$symbol/trend", 4000)
+        JSONObject().apply {
+            put("foreign", optStr(t, "foreignValue", "-"))
+            put("institution", optStr(t, "institutionalValue", "-"))
+            put("bizdate", optStr(t, "bizdate", ""))
+        }
+    } catch (_: Exception) {
+        JSONObject().apply {
+            put("foreign", "-")
+            put("institution", "-")
+            put("bizdate", "")
+        }
+    }
+
+    // v1.7 시장 바: 원/달러 환율 (m.stock.naver.com 경로는 404 → api.stock.naver.com 사용)
+    private fun fetchFx(): JSONObject = try {
+        val d = fetchJson("https://api.stock.naver.com/marketindex/exchange/FX_USDKRW", 4000)
+        val ei = d.optJSONObject("exchangeInfo") ?: JSONObject()
+        JSONObject().apply {
+            put("price", parseDouble(ei.opt("closePrice")))
+            put("rate", parseDouble(ei.opt("fluctuationsRatio")))
+            put("status", optStr(ei, "marketStatus"))
+        }
+    } catch (_: Exception) {
+        JSONObject().apply {
+            put("price", 0.0)
+            put("rate", 0.0)
+            put("status", "")
+        }
+    }
+
     private fun fetchThemeDetail(group: JSONObject): ThemeDetail? {
         val no = optStr(group, "no")
         if (no.isEmpty()) return null
@@ -519,6 +584,9 @@ class MainActivity : AppCompatActivity() {
         // 1. Indices + top 50 rising themes in parallel
         val fKospi = executor.submit(Callable { fetchIndexBasic("KOSPI") })
         val fKosdaq = executor.submit(Callable { fetchIndexBasic("KOSDAQ") })
+        val fKospiTrend = executor.submit(Callable { fetchIndexTrend("KOSPI") })
+        val fKosdaqTrend = executor.submit(Callable { fetchIndexTrend("KOSDAQ") })
+        val fFx = executor.submit(Callable { fetchFx() })
         val fThemes = executor.submit(
             Callable {
                 fetchJson("https://m.stock.naver.com/api/stocks/theme?page=1&pageSize=50", 6000)
@@ -527,6 +595,9 @@ class MainActivity : AppCompatActivity() {
 
         val kospi = fKospi.get(10, TimeUnit.SECONDS)
         val kosdaq = fKosdaq.get(10, TimeUnit.SECONDS)
+        val kospiTrend = try { fKospiTrend.get(10, TimeUnit.SECONDS) } catch (_: Exception) { JSONObject() }
+        val kosdaqTrend = try { fKosdaqTrend.get(10, TimeUnit.SECONDS) } catch (_: Exception) { JSONObject() }
+        val fx = try { fFx.get(10, TimeUnit.SECONDS) } catch (_: Exception) { JSONObject() }
         val themesRaw = fThemes.get(10, TimeUnit.SECONDS)
 
         val groups = ArrayList<JSONObject>()
@@ -757,6 +828,14 @@ class MainActivity : AppCompatActivity() {
             orderedPicked.add(insertIdx, individualTheme)
         }
 
+        // v1.7 신호등 겹침 점수용 — 오늘 상위 8테마(주도주)에 포함된 종목코드
+        val topThemeCodes = HashSet<String>()
+        for (p in orderedPicked) {
+            if (p.isIndividual) continue
+            for (s in p.stocks) topThemeCodes.add(s.code)
+        }
+        lastTopThemeCodes = topThemeCodes
+
         val cal = Calendar.getInstance(kst)
         val dateStr = SimpleDateFormat("MM.dd", Locale.US).apply { timeZone = kst }.format(cal.time)
         val timeStr = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = kst }.format(cal.time)
@@ -784,12 +863,29 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        val marketJson = JSONObject().apply {
+            put("kospi", JSONObject().apply {
+                put("rate", kospi.optDouble("rate", 0.0))
+                put("price", kospi.optString("price", "-"))
+                put("foreign", kospiTrend.optString("foreign", "-"))
+                put("institution", kospiTrend.optString("institution", "-"))
+            })
+            put("kosdaq", JSONObject().apply {
+                put("rate", kosdaq.optDouble("rate", 0.0))
+                put("price", kosdaq.optString("price", "-"))
+                put("foreign", kosdaqTrend.optString("foreign", "-"))
+                put("institution", kosdaqTrend.optString("institution", "-"))
+            })
+            put("fx", fx)
+        }
+
         return JSONObject().apply {
             put("date", dateStr)
             put("weekday", weekdays[wdIdx].toString())
             put("time", timeStr)
             put("kospi", kospi)
             put("kosdaq", kosdaq)
+            put("market", marketJson)
             put("themes", themesJson)
         }
     }
@@ -799,6 +895,13 @@ class MainActivity : AppCompatActivity() {
     // 의 후보 풀·3개 조건식(세력_돌파 · 정배열_이격 · 초강세업글_돌파)을 그대로 이식.
     // 기준일은 오늘이 아니라 '가장 최근 거래일'(삼성전자 005930 마지막 일봉)을 쓴다.
     // =====================================================================
+
+    private class RiskInfo(
+        val hasRisk: Boolean,
+        val hasNews: Boolean,
+        val items: JSONArray,
+        val ts: Long
+    )
 
     private data class ScanCandidate(
         val code: String,
@@ -833,6 +936,21 @@ class MainActivity : AppCompatActivity() {
         var prevBreakout: String = ""
         var firstSeen: String = ""
 
+        // v1.7 체크 신호등 입력값
+        var disp5: Double = 999.0
+        var prevTvEok: Long = 0
+        var overlap: Boolean = false
+        var hasInvestor: Boolean = false
+        var investorNet: Long = 0
+
+        // v1.7 체크 신호등 결과 · 위험 공시/뉴스
+        var isOverheated: Boolean = false
+        var signalScore: Int = 0
+        var signal: String = "yellow"
+        var riskHas: Boolean = false
+        var newsHas: Boolean = false
+        var riskItems: JSONArray = JSONArray()
+
         fun toJson(): JSONObject = JSONObject().apply {
             put("formula", formula)
             put("code", code)
@@ -848,6 +966,17 @@ class MainActivity : AppCompatActivity() {
             put("prevHit", prevHit)
             put("prevBreakout", prevBreakout)
             put("firstSeen", firstSeen)
+            put("disp5", Math.round(disp5 * 10.0) / 10.0)
+            put("prev_tv_eok", prevTvEok)
+            put("overlap", overlap)
+            put("hasInvestor", hasInvestor)
+            put("investorNet", investorNet)
+            put("overheated", isOverheated)
+            put("score", signalScore)
+            put("signal", signal)
+            put("riskHas", riskHas)
+            put("newsHas", newsHas)
+            put("riskItems", riskItems)
         }
     }
 
@@ -954,20 +1083,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Android 8+는 한 번 만든 채널의 소리를 코드로 바꿀 수 없다 → 소리 ON/OFF 채널 2개를 분리해 둔다.
+    // v1.7: 기본 알림음 대신 전용 '2번 상승 3음 차임'(res/raw/scan_alert.wav)으로 교체한 새 채널(v2).
     private fun createNotificationChannel() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
+        // v1.6의 예전 기본음 채널은 정리 (v2 채널로 교체)
+        try {
+            nm.deleteNotificationChannel("condition_alerts")
+            nm.deleteNotificationChannel("condition_alerts_silent")
+        } catch (_: Exception) {
+        }
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val audioAttrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
+            val soundUri = Uri.parse("android.resource://$packageName/raw/scan_alert")
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "조건검색 포착 알림",
+                "조건검색 포착 알림 (2번 상승 차임)",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "자동검색에서 새 종목이 포착되면 소리·진동으로 알려 줘"
+                description = "자동검색에서 새 종목이 포착되면 전용 2번 상승 차임·진동으로 알려 줘"
                 setSound(soundUri, audioAttrs)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 150, 250)
@@ -990,6 +1126,51 @@ class MainActivity : AppCompatActivity() {
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(silent)
+        }
+    }
+
+    // v1.7 전용 차임(res/raw/scan_alert.wav) 직접 재생 — 테스트 버튼용. MediaPlayer 실패 시 Ringtone fallback.
+    // (테스트 알림은 무음 채널로 발행하므로 알림 채널 소리와 겹쳐 두 번 울리지 않는다)
+    private fun playScanAlert() {
+        try {
+            testPlayer?.let {
+                try { it.stop() } catch (_: Exception) {
+                }
+                try { it.release() } catch (_: Exception) {
+                }
+            }
+            testPlayer = null
+            val mp = MediaPlayer()
+            resources.openRawResourceFd(R.raw.scan_alert).use { afd ->
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            }
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            mp.setOnCompletionListener { p ->
+                try { p.release() } catch (_: Exception) {
+                }
+                if (testPlayer === p) testPlayer = null
+            }
+            mp.prepare()
+            mp.start()
+            testPlayer = mp
+        } catch (_: Exception) {
+            try {
+                val uri = Uri.parse("android.resource://$packageName/raw/scan_alert")
+                val r = RingtoneManager.getRingtone(this, uri)
+                if (r != null) {
+                    r.audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .build()
+                    fallbackRingtone = r
+                    r.play()
+                }
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -1054,7 +1235,7 @@ class MainActivity : AppCompatActivity() {
             return "disabled"
         }
         runOnUiThread {
-            val body = "세력_돌파: 테스트 종목 (+7.5%) — 소리/진동 정상!"
+            val body = "세력_돌파: 테스트 종목 (+7.5%) — 2번 상승 차임 테스트!"
             val intent = Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -1062,13 +1243,15 @@ class MainActivity : AppCompatActivity() {
                 this, 1, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val notif = NotificationCompat.Builder(this, activeChannelId())
+            // 알림은 무음 채널로 발행하고, 소리는 playScanAlert()가 딱 한 번 재생(중복 재생 방지)
+            val notif = NotificationCompat.Builder(this, CHANNEL_ID_SILENT)
                 .setSmallIcon(R.drawable.ic_stat_scan)
                 .setContentTitle("조건검색 알림 테스트")
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_EVENT)
+                .setSilent(true)
                 .setAutoCancel(true)
                 .setContentIntent(pi)
                 .build()
@@ -1076,6 +1259,7 @@ class MainActivity : AppCompatActivity() {
                 nm.notify(TEST_NOTIF_ID, notif)
             } catch (_: SecurityException) {
             }
+            if (soundEnabled) playScanAlert()
         }
         return "sent"
     }
@@ -1101,10 +1285,18 @@ class MainActivity : AppCompatActivity() {
         return hour in 9..19
     }
 
-    // 1분 / 3분 / 5분 (기본 5분) — 5초 같은 짧은 주기로 544종목 일봉 전수 스캔을 돌리지 않는다
-    private fun scanIntervalMinutes(): Int {
-        val m = getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).getInt("scan_interval_min", 5)
-        return if (m == 1 || m == 3 || m == 5) m else 5
+    // v1.7 주기 옵션: 10초(휴식) · 30초 · 1분(기본) · 3분 · 5분 — 모두 '스캔 완료 시점' 기준으로 다음 스캔을 예약
+    private fun scanIntervalSeconds(): Int {
+        val s = getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).getInt("scan_interval_sec", 60)
+        return if (s in SCAN_INTERVAL_SECS) s else 60
+    }
+
+    private fun autoScanWaitMs(): Long {
+        return when (val s = scanIntervalSeconds()) {
+            10 -> 10_000L // 직전 스캔 완료 후 10초 대기(실제 간격 ≈ 스캔시간 + 10초 ≈ 22초)
+            30 -> max(15_000L, 30_000L - lastScanDurMs) // 완료 후 최소 15초 대기, 목표 주기 30초
+            else -> s * 1000L
+        }
     }
 
     private fun startConditionScan(auto: Boolean, force: Boolean = false): Boolean {
@@ -1112,9 +1304,9 @@ class MainActivity : AppCompatActivity() {
         if (auto && !force) {
             if (!autoScanEnabled) return false
             if (!isAutoScanWindow()) return false
-            // 다음 주기는 '직전 스캔 완료 시점' 기준 — 완료 후 설정 주기가 지나야 시작해 중복·중첩을 막는다
-            val intervalMs = scanIntervalMinutes() * 60_000L
-            if (lastScanDoneMs > 0 && now - lastScanDoneMs < intervalMs - 5_000L) return false
+            // 다음 주기는 '직전 스캔 완료 시점' 기준 — 완료 후 대기 시간이 지나야 시작해 중복·중첩을 막는다
+            val waitMs = autoScanWaitMs()
+            if (lastScanDoneMs > 0 && now - lastScanDoneMs < waitMs - 400L) return false
         }
         if (!scanning.compareAndSet(false, true)) return false
         executor.execute {
@@ -1131,6 +1323,7 @@ class MainActivity : AppCompatActivity() {
                 handleScanAlerts(payload, auto)
             } catch (_: Exception) {
             }
+            lastScanDurMs = System.currentTimeMillis() - startedAt
             lastScanDoneMs = System.currentTimeMillis()
             getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).edit().putLong("last_scan_done_at", lastScanDoneMs).apply()
             scanning.set(false)
@@ -1274,7 +1467,10 @@ class MainActivity : AppCompatActivity() {
                     prev = c1,
                     rate = round2(cand.rate),
                     tvEok = Math.round(val0 / 100_000_000.0)
-                )
+                ).apply {
+                    disp5 = disp5b
+                    prevTvEok = Math.round(val1 / 100_000_000.0)
+                }
             )
         }
 
@@ -1343,6 +1539,318 @@ class MainActivity : AppCompatActivity() {
         }
 
         return matched
+    }
+
+    // =====================================================================
+    // v1.7: 체크 신호등 · 위험 공시/뉴스 · 일별 포착 기록
+    // =====================================================================
+
+    private fun parseSignedLong(v: Any?): Long? {
+        if (v == null || v == JSONObject.NULL) return null
+        val t = v.toString().replace(",", "").replace("+", "").trim()
+        if (t.isEmpty() || t == "-") return null
+        return t.toLongOrNull()
+    }
+
+    // 최근 확정 외인+기관 순매수 합계(주) — /api/stock/{code}/trend 첫 행(가장 최근 확정일)
+    private fun fetchInvestorNet(codes: List<String>): HashMap<String, Long?> {
+        val out = HashMap<String, Long?>()
+        if (codes.isEmpty()) return out
+        val now = System.currentTimeMillis()
+        val todo = ArrayList<String>()
+        for (c in codes) {
+            val cached = investorCache[c]
+            if (cached != null && now - cached.first < INVESTOR_CACHE_MS) {
+                out[c] = cached.second
+            } else {
+                todo.add(c)
+            }
+        }
+        if (todo.isEmpty()) return out
+        val futures = todo.map { c ->
+            scanExecutor.submit(Callable {
+                val net: Long? = try {
+                    val arr = fetchJsonArray("https://m.stock.naver.com/api/stock/$c/trend", 5000)
+                    val first = arr.optJSONObject(0)
+                    if (first == null) null else {
+                        val f = parseSignedLong(first.opt("foreignerPureBuyQuant"))
+                        val o = parseSignedLong(first.opt("organPureBuyQuant"))
+                        if (f == null && o == null) null else (f ?: 0L) + (o ?: 0L)
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                c to net
+            })
+        }
+        for (f in futures) {
+            try {
+                val r = f.get(12, TimeUnit.SECONDS)
+                investorCache[r.first] = Pair(now, r.second)
+                out[r.first] = r.second
+            } catch (_: Exception) {
+            }
+        }
+        return out
+    }
+
+    private fun htmlUnescape(raw: String): String = raw
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+
+    private fun isRiskTitle(title: String): Boolean {
+        for (k in RISK_KEYWORDS) if (title.contains(k)) return true
+        return RISK_LATIN_REGEX.containsMatchIn(title)
+    }
+
+    private fun parseDateTimeMs(raw: String): Long {
+        return try {
+            if (raw.contains("T")) {
+                val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = kst }
+                val t = if (raw.length >= 19) raw.substring(0, 19) else raw
+                f.parse(t)?.time ?: 0L
+            } else if (raw.length >= 12 && raw.substring(0, 12).all { it.isDigit() }) {
+                val f = SimpleDateFormat("yyyyMMddHHmm", Locale.US).apply { timeZone = kst }
+                f.parse(raw.substring(0, 12))?.time ?: 0L
+            } else 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    private fun formatWhen(ms: Long): String {
+        if (ms <= 0L) return ""
+        val now = System.currentTimeMillis()
+        return if (now - ms < 24L * 3600 * 1000) {
+            SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = kst }.format(Date(ms))
+        } else {
+            SimpleDateFormat("MM.dd", Locale.US).apply { timeZone = kst }.format(Date(ms))
+        }
+    }
+
+    // 포착 종목만 소수 호출 + 15분 캐시. 공시: m.stock.naver.com/api/stock/{code}/disclosure (JSONArray)
+    // 뉴스: api.stock.naver.com/news/stock/{code}?page=1&pageSize=10 (JSONArray of groups{items})
+    private fun fetchRiskInfo(codes: List<String>): HashMap<String, RiskInfo> {
+        val out = HashMap<String, RiskInfo>()
+        if (codes.isEmpty()) return out
+        val now = System.currentTimeMillis()
+        val todo = ArrayList<String>()
+        for (c in codes) {
+            val cached = riskCache[c]
+            if (cached != null && now - cached.ts < RISK_CACHE_MS) out[c] = cached else todo.add(c)
+        }
+        if (todo.isEmpty()) return out
+        val futures = todo.map { c ->
+            scanExecutor.submit(Callable {
+                val raw = ArrayList<Triple<Long, String, String>>()
+                var hasRisk = false
+                var hasNews = false
+                try {
+                    val arr = fetchJsonArray("https://m.stock.naver.com/api/stock/$c/disclosure", 5000)
+                    val limit = min(arr.length(), 10)
+                    for (i in 0 until limit) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val t = htmlUnescape(optStr(o, "title")).trim()
+                        if (t.isEmpty()) continue
+                        val ms = parseDateTimeMs(optStr(o, "datetime", ""))
+                        raw.add(Triple(ms, "공시", t))
+                        if (isRiskTitle(t)) hasRisk = true
+                    }
+                } catch (_: Exception) {
+                }
+                try {
+                    val groups = fetchJsonArray("https://api.stock.naver.com/news/stock/$c?page=1&pageSize=10", 5000)
+                    var added = 0
+                    for (i in 0 until groups.length()) {
+                        val g = groups.optJSONObject(i) ?: continue
+                        val items = g.optJSONArray("items") ?: continue
+                        for (j in 0 until items.length()) {
+                            val o = items.optJSONObject(j) ?: continue
+                            val t = htmlUnescape(optStr(o, "title")).trim()
+                            if (t.isEmpty()) continue
+                            hasNews = true
+                            raw.add(Triple(parseDateTimeMs(optStr(o, "datetime", "")), "뉴스", t))
+                            if (isRiskTitle(t)) hasRisk = true
+                            added++
+                            if (added >= 10) break
+                        }
+                        if (added >= 10) break
+                    }
+                } catch (_: Exception) {
+                }
+                raw.sortByDescending { it.first }
+                val itemsJson = JSONArray()
+                for (x in raw.take(3)) {
+                    itemsJson.put(JSONObject().apply {
+                        put("type", x.second)
+                        put("title", x.third)
+                        put("when", formatWhen(x.first))
+                    })
+                }
+                c to RiskInfo(hasRisk, hasNews, itemsJson, System.currentTimeMillis())
+            })
+        }
+        for (f in futures) {
+            try {
+                val r = f.get(15, TimeUnit.SECONDS)
+                riskCache[r.first] = r.second
+                out[r.first] = r.second
+            } catch (_: Exception) {
+            }
+        }
+        return out
+    }
+
+    // isOverheated: 당일 등락률 >= 15% 또는 윗꼬리 비율((고가-현재)/(고가-저가)) >= 0.45 && 고가>저가 → 🔴 추격금지
+    // 아니면 0~4점: 5일선 이격<=107% (+1), 대금>=100억 or 전일대비 2배↑ (+1), 상위 8테마 포함 (+1), 외인+기관 순매수>0 (+1)
+    // 3~4점 🟢 주목, 0~2점 🟡 관망
+    private fun computeSignal(h: ScanHit) {
+        val range = h.hi - h.lo
+        val wick = if (range > 0) (h.hi - h.cp).toDouble() / range.toDouble() else 0.0
+        h.isOverheated = h.rate >= 15.0 || (range > 0 && wick >= 0.45)
+        if (h.isOverheated) {
+            h.signal = "red"
+            h.signalScore = 0
+            return
+        }
+        var score = 0
+        if (h.disp5 > 0 && h.disp5 <= 107.0) score++
+        if (h.tvEok >= 100 || (h.prevTvEok > 0 && h.tvEok >= h.prevTvEok * 2)) score++
+        if (h.overlap) score++
+        if (h.hasInvestor && h.investorNet > 0) score++
+        h.signalScore = score
+        h.signal = if (score >= 3) "green" else "yellow"
+    }
+
+    // 일별 포착 기록: SharedPreferences records_{yyyy-MM-dd} JSON (최근 30일 보관)
+    // 같은 날짜+검색기+종목 중복은 최초 포착 시각·포착가 보존, 마지막 조회가만 갱신
+    private fun updateDailyRecords(allHits: List<ScanHit>): JSONObject {
+        val prefs = getSharedPreferences(SCAN_PREFS, MODE_PRIVATE)
+        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = kst }
+        val today = dayFmt.format(Date())
+        val todayKey = "records_$today"
+        val recObj = try {
+            JSONObject(prefs.getString(todayKey, "{}") ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val nowHm = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = kst }.format(Date())
+
+        for (h in allHits) {
+            val k = "${h.formula}:${h.code}"
+            val old = recObj.optJSONObject(k)
+            val ent = if (old != null) old else JSONObject().apply {
+                put("formula", h.formula)
+                put("code", h.code)
+                put("name", h.name)
+                put("time", h.firstSeen.ifEmpty { nowHm })
+                put("cp", h.cp) // 최초 포착 당시 가격 — 이후 스캔에서 덮어쓰지 않는다
+                put("lastCp", h.cp)
+            }
+            ent.put("name", h.name)
+            ent.put("lastCp", h.cp)
+            ent.put("sig", h.signal)
+            ent.put("score", h.signalScore)
+            ent.put("overheated", h.isOverheated)
+            ent.put("rate", h.rate)
+            ent.put("riskHas", h.riskHas)
+            ent.put("newsHas", h.newsHas)
+            recObj.put(k, ent)
+        }
+
+        // 오늘 기록 전체의 마지막 조회가 갱신 (실시간 시세 1회 배치 호출)
+        val codes = ArrayList<String>()
+        for (k in recObj.keys()) {
+            val c = recObj.optJSONObject(k)?.optString("code") ?: ""
+            if (c.isNotEmpty() && c !in codes) codes.add(c)
+        }
+        if (codes.isNotEmpty()) {
+            try {
+                val rtData = fetchJson(
+                    "https://polling.finance.naver.com/api/realtime/domestic/stock/${codes.joinToString(",")}",
+                    6000
+                )
+                val datas = rtData.optJSONArray("datas") ?: JSONArray()
+                val priceMap = HashMap<String, Long>()
+                for (i in 0 until datas.length()) {
+                    val it = datas.optJSONObject(i) ?: continue
+                    val c = optStr(it, "itemCode")
+                    val p = parseLong(it.opt("closePrice"), 0L)
+                    if (c.isNotEmpty() && p > 0) priceMap[c] = p
+                }
+                for (k in recObj.keys().asSequence().toList()) {
+                    val ent = recObj.optJSONObject(k) ?: continue
+                    val p = priceMap[ent.optString("code")]
+                    if (p != null && p > 0) ent.put("lastCp", p)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        // 최근 30일만 보관
+        val cutoff = System.currentTimeMillis() - 30L * 24 * 3600 * 1000L
+        val parseFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = kst }
+        val ed = prefs.edit().putString(todayKey, recObj.toString())
+        for (key in prefs.all.keys.toList()) {
+            if (!key.startsWith("records_")) continue
+            val d = key.removePrefix("records_")
+            val ms = try { parseFmt.parse(d)?.time ?: 0L } catch (_: Exception) { 0L }
+            if (ms in 1 until cutoff) ed.remove(key)
+        }
+        ed.apply()
+
+        val byDate = JSONObject()
+        val dateList = ArrayList<String>()
+        for (key in prefs.all.keys) {
+            if (!key.startsWith("records_")) continue
+            val d = key.removePrefix("records_")
+            val ms = try { parseFmt.parse(d)?.time ?: 0L } catch (_: Exception) { 0L }
+            if (ms in 1 until cutoff) continue
+            dateList.add(d)
+        }
+        dateList.sortDescending()
+        for (d in dateList) {
+            val o = try {
+                JSONObject(prefs.getString("records_$d", "{}") ?: "{}")
+            } catch (_: Exception) {
+                JSONObject()
+            }
+            val entries = ArrayList<JSONObject>()
+            for (k in o.keys()) o.optJSONObject(k)?.let { entries.add(it) }
+            entries.sortBy { it.optString("time") }
+            val arr = JSONArray()
+            for (e in entries) {
+                val cp = e.optLong("cp", 0L)
+                val lastCp = e.optLong("lastCp", cp)
+                val pct = if (cp > 0) round2((lastCp - cp).toDouble() * 100.0 / cp.toDouble()) else 0.0
+                arr.put(JSONObject().apply {
+                    put("formula", e.optString("formula"))
+                    put("code", e.optString("code"))
+                    put("name", e.optString("name"))
+                    put("time", e.optString("time"))
+                    put("cp", cp)
+                    put("lastCp", lastCp)
+                    put("pct", pct)
+                    put("sig", e.optString("sig", "yellow"))
+                    put("score", e.optInt("score", 0))
+                    put("overheated", e.optBoolean("overheated", false))
+                    put("rate", e.optDouble("rate", 0.0))
+                    put("riskHas", e.optBoolean("riskHas", false))
+                    put("newsHas", e.optBoolean("newsHas", false))
+                })
+            }
+            byDate.put(d, arr)
+        }
+        return JSONObject().apply {
+            put("today", today)
+            put("dates", JSONArray(dateList))
+            put("byDate", byDate)
+        }
     }
 
     private fun buildConditionScan(startedAt: Long): JSONObject {
@@ -1508,6 +2016,33 @@ class MainActivity : AppCompatActivity() {
             ed.apply()
         }
 
+        // 4-2) v1.7 체크 신호등 — 겹침(상위 8테마)·최근 확정 외인+기관 순매수 조회 후 점수 계산
+        val hitCodes = allHits.map { it.code }.distinct()
+        val investorTargets = allHits.sortedByDescending { it.rate }.map { it.code }.distinct().take(40)
+        val investorMap = fetchInvestorNet(investorTargets)
+        for (h in allHits) {
+            h.overlap = h.code in lastTopThemeCodes
+            val net = investorMap[h.code]
+            if (net != null) {
+                h.hasInvestor = true
+                h.investorNet = net
+            }
+            computeSignal(h)
+        }
+
+        // 4-3) v1.7 위험 공시·뉴스 뱃지 — 포착 종목만(최대 20종목) 캐시 조회
+        val riskTargets = allHits.sortedByDescending { it.rate }.map { it.code }.distinct().take(20)
+        val riskMap = fetchRiskInfo(riskTargets)
+        for (h in allHits) {
+            val ri = riskMap[h.code] ?: continue
+            h.riskHas = ri.hasRisk
+            h.newsHas = ri.hasNews
+            h.riskItems = ri.items
+        }
+
+        // 4-4) v1.7 일별 포착 기록 (SharedPreferences · 최근 30일)
+        val recordsJson = updateDailyRecords(allHits)
+
         // 5) 결과 JSON — 섹션별 정렬(정배열_이격은 재포착 우선, 그다음 등락률·거래대금 순)
         val formulas = listOf("세력_돌파", "초강세업글_돌파", "정배열_이격")
         val resultsJson = JSONObject()
@@ -1544,13 +2079,14 @@ class MainActivity : AppCompatActivity() {
             put("scannedAtSec", scannedAtSec)
             put("results", resultsJson)
             put("hitMap", hitMapJson)
+            put("records", recordsJson)
         }
     }
 
     companion object {
         private const val SCAN_PREFS = "scan_prefs"
-        private const val CHANNEL_ID = "condition_alerts"
-        private const val CHANNEL_ID_SILENT = "condition_alerts_silent"
+        private const val CHANNEL_ID = "condition_alerts_chime_v2"
+        private const val CHANNEL_ID_SILENT = "condition_alerts_muted_v2"
         private const val NOTIF_ID = 1401
         private const val REQ_POST_NOTIFICATIONS = 1402
         private const val TEST_NOTIF_ID = 1403
@@ -1560,7 +2096,15 @@ class MainActivity : AppCompatActivity() {
             "com.truefriend.neosmartareana",
             "com.truefriend.smart"
         )
-        private const val AUTO_SCAN_TICK_MS = 15_000L
+        private const val AUTO_SCAN_TICK_MS = 5_000L
+        private val SCAN_INTERVAL_SECS = listOf(10, 30, 60, 180, 300)
+        private const val RISK_CACHE_MS = 15L * 60 * 1000
+        private const val INVESTOR_CACHE_MS = 5L * 60 * 1000
+        private val RISK_KEYWORDS = listOf(
+            "유상증자", "전환사채", "투자경고", "투자위험", "단기과열", "매매거래정지",
+            "감자", "상장폐지", "불성실공시", "최대주주 변경", "최대주주변경"
+        )
+        private val RISK_LATIN_REGEX = Regex("(?<![A-Za-z])(CB|BW)(?![A-Za-z])")
         private val SCAN_FORMULAS = listOf("세력_돌파", "초강세업글_돌파", "정배열_이격")
         private val SCAN_EXCLUDE_KEYWORDS = listOf(
             "스팩", "리츠", "KODEX", "TIGER", "ACE", "SOL", "RISE", "PLUS", "HANARO", "ETF", "ETN"

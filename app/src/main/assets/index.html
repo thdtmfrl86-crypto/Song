@@ -886,19 +886,204 @@
   .badge.b-breakout { background: var(--teal-head); color: var(--teal-text); border-color: var(--teal-border); }
   .badge.b-strong { background: var(--ind-head); color: var(--ind-text); border-color: var(--ind-border); }
   .badge.b-align { background: var(--down-bg); color: var(--down); border-color: var(--down); }
+
+  /* ---------------- v1.7 시장 바 · 탭 · 신호등 · 일별 기록 ---------------- */
+  .mkt-bar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 4px 8px;
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .mkt-bar::-webkit-scrollbar { display: none; }
+  .mkt-item { flex: 0 0 auto; }
+  .mkt-item .mkt-label { color: var(--muted); font-weight: 800; }
+  .mkt-item.up { color: var(--up); }
+  .mkt-item.down { color: var(--down); }
+  .mkt-flow { font-weight: 600; font-size: 10.5px; opacity: 0.9; }
+  .mkt-sep { color: var(--line-strong); flex: 0 0 auto; }
+
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+  .tab-btn {
+    flex: 1 1 0;
+    height: 38px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .tab-btn.active {
+    background: var(--teal-head);
+    border-color: var(--teal-border);
+    color: var(--teal-text);
+  }
+  .tab-btn[data-tab="scan"].active {
+    background: var(--scan-head);
+    border-color: var(--scan-border);
+    color: var(--scan-text);
+  }
+  .tab-count {
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.2;
+    min-width: 18px;
+    padding: 1px 5px;
+    border-radius: 9px;
+    background: var(--scan-strong);
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+  }
+  .tab-count.zero { background: var(--line-strong); color: var(--surface); }
+
+  .new-strip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    border: 1px solid var(--up);
+    border-radius: 10px;
+    background: var(--up-bg);
+    color: var(--up);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 6px 9px;
+    margin-bottom: 6px;
+    cursor: pointer;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    min-width: 0;
+  }
+  .new-strip[hidden] { display: none; }
+  .new-strip .ns-tag { flex-shrink: 0; padding: 1px 4px; border-radius: 4px; background: var(--up); color: #fff; font-size: 10px; }
+  .new-strip .ns-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+  .sig-badge {
+    flex-shrink: 0;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1.2;
+    padding: 1px 4px;
+    border-radius: 4px;
+    white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .sig-badge.green { background: rgba(22, 163, 74, 0.14); color: #15803d; border-color: #16a34a; }
+  .sig-badge.yellow { background: rgba(217, 119, 6, 0.14); color: #b45309; border-color: #d97706; }
+  .sig-badge.red { background: var(--up-bg); color: var(--up); border-color: var(--up); }
+  .badge.risk { background: #dc2626; color: #fff; border-color: #b91c1c; }
+  .badge.news { background: var(--surface-sub); color: var(--muted); border-color: var(--line-strong); }
+  @media (prefers-color-scheme: dark) {
+    .sig-badge.green { color: #86efac; }
+    .sig-badge.yellow { color: #fcd34d; }
+  }
+
+  .records-panel {
+    grid-column: 1 / -1;
+    background: var(--surface);
+    border: 1px solid var(--scan-border);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    min-width: 0;
+  }
+  .records-head {
+    background: var(--scan-head);
+    border-bottom: 1px solid var(--scan-border);
+    color: var(--scan-text);
+    padding: 6px 9px;
+    font-size: var(--theme-fs);
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .rec-chips { display: flex; gap: 4px; overflow-x: auto; padding: 6px 8px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+  .rec-chips::-webkit-scrollbar { display: none; }
+  .rec-chip {
+    flex: 0 0 auto;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-sub);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .rec-chip.active { background: var(--scan-strong); border-color: var(--scan-strong); color: #fff; }
+  .rec-list { display: flex; flex-direction: column; }
+  .rec-row {
+    display: block;
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    padding: 6px 9px;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .rec-row:last-child { border-bottom: 0; }
+  .rec-row:active { background: var(--surface-sub); }
+  .rec-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
+  .rec-name-wrap { display: flex; align-items: center; gap: 3px; min-width: 0; flex: 1 1 auto; }
+  .rec-name { font-size: var(--name-fs); font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rec-pct { flex-shrink: 0; font-size: var(--rate-fs); font-weight: 800; font-variant-numeric: tabular-nums; }
+  .rec-pct.up { color: var(--up); }
+  .rec-pct.down { color: var(--down); }
+  .rec-sub { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rec-empty { padding: 10px 9px; font-size: 11.5px; color: var(--muted); }
+
+  .sheet-news { margin-bottom: 12px; }
+  .sheet-news[hidden] { display: none; }
+  .sheet-news-title { font-size: 11.5px; font-weight: 800; color: var(--muted); margin-bottom: 4px; }
+  .sheet-news-item { font-size: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); display: flex; gap: 5px; align-items: baseline; }
+  .sheet-news-item:last-child { border-bottom: 0; }
+  .sheet-news-item .sn-type { flex-shrink: 0; font-size: 10px; font-weight: 800; padding: 1px 4px; border-radius: 4px; background: var(--surface-sub); border: 1px solid var(--line); color: var(--muted); }
+  .sheet-news-item .sn-type.risk { background: #dc2626; color: #fff; border-color: #b91c1c; }
+  .sheet-news-item .sn-title { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-news-item .sn-when { flex-shrink: 0; font-size: 10px; color: var(--muted); }
 </style>
 </head>
 <body>
   <div class="wrap">
+    <div class="mkt-bar" id="mktBar" aria-label="시장 요약"><span class="mkt-item"><span class="mkt-label">시장</span> 불러오는 중…</span></div>
     <header class="topbar">
       <div class="top-row">
         <div class="title-group">
           <h1 class="title">오늘의 주도주</h1>
           <span class="stamp" id="stamp">--.-- --:--</span>
-        </div>
-        <div class="idx-group">
-          <span class="idx-pill" id="kospi">코스피 -</span>
-          <span class="idx-pill" id="kosdaq">코스닥 -</span>
         </div>
       </div>
       <div class="ctrl-row">
@@ -929,9 +1114,11 @@
         <button class="btn-scan-auto on" id="scanAutoBtn" type="button" aria-pressed="true">자동검색 ON</button>
         <button class="btn-scan" id="scanBtn" type="button" aria-label="지금 바로 스캔">↻ 스캔</button>
         <div class="seg" role="group" aria-label="자동검색 주기">
-          <button type="button" class="seg-btn" data-scan-min="1" aria-pressed="false">1분</button>
-          <button type="button" class="seg-btn" data-scan-min="3" aria-pressed="false">3분</button>
-          <button type="button" class="seg-btn active" data-scan-min="5" aria-pressed="true">5분</button>
+          <button type="button" class="seg-btn" data-scan-sec="10" aria-pressed="false">10초(휴식)</button>
+          <button type="button" class="seg-btn" data-scan-sec="30" aria-pressed="false">30초</button>
+          <button type="button" class="seg-btn active" data-scan-sec="60" aria-pressed="true">1분</button>
+          <button type="button" class="seg-btn" data-scan-sec="180" aria-pressed="false">3분</button>
+          <button type="button" class="seg-btn" data-scan-sec="300" aria-pressed="false">5분</button>
         </div>
         <button class="btn-scan-auto btn-sound on" id="soundBtn" type="button" aria-pressed="true" aria-label="알림 소리 켜기/끄기">🔔 소리 ON</button>
         <button class="btn-scan btn-test" id="testNotifBtn" type="button" aria-label="테스트 알림 보내기">테스트</button>
@@ -939,6 +1126,15 @@
       <div class="as-meta" id="scanMeta">스캔 전</div>
       <div class="scan-progress" id="scanProgress" hidden><div class="scan-progress-fill" id="scanFill"></div></div>
     </section>
+
+    <nav class="tabs" role="tablist" aria-label="화면 전환">
+      <button type="button" class="tab-btn active" id="tabBtnLeading" data-tab="leading" role="tab" aria-selected="true">주도주</button>
+      <button type="button" class="tab-btn" id="tabBtnScan" data-tab="scan" role="tab" aria-selected="false">조건검색 <span class="tab-count zero" id="scanTabCount">0</span></button>
+    </nav>
+
+    <button type="button" class="new-strip" id="newStrip" hidden aria-label="방금 뜬 포착 — 조건검색 탭으로 이동">
+      <span class="ns-tag">NEW</span><span class="ns-text" id="newStripText"></span>
+    </button>
 
     <main class="grid" id="grid">
       <div class="empty">실시간 강세 테마 불러오는 중…</div>
@@ -961,6 +1157,7 @@
         <div class="chart-wrap"><img id="shChartImg" class="chart-img" alt="종목 차트" referrerpolicy="no-referrer"></div>
       </div>
       <div class="sheet-grid" id="shGrid"></div>
+      <div class="sheet-news" id="shNews" hidden></div>
       <div class="sheet-actions">
         <button class="btn-ki" id="shKoreaInvest" type="button" aria-label="한국투자증권 앱 열기"><span>한국투자증권 열기</span><span class="ki-sub">코드 자동 복사</span></button>
         <button class="btn-close" id="shClose" type="button">닫기</button>
@@ -977,8 +1174,10 @@
   const LS_SCAN_AUTO = "leadingboard.scanAuto";
   const LS_SCAN_MIN = "leadingboard.scanIntervalMin";
   const LS_SOUND_ON = "leadingboard.soundOn";
+  const LS_SCAN_SEC = "leadingboard.scanIntervalSec";
+  const LS_TAB = "leadingboard.tab";
   const AUTO_MS_OPTIONS = [5000, 15000, 30000];
-  const SCAN_MIN_OPTIONS = [1, 3, 5];
+  const SCAN_SEC_OPTIONS = [10, 30, 60, 180, 300];
 
   const fmt = (n) => Number(n || 0).toLocaleString("ko-KR");
   const fmtPct = (v) => (v > 0 ? "+" : "") + Number(v || 0).toFixed(2) + "%";
@@ -1011,10 +1210,42 @@
   }
 
   function renderIndex(el, label, info) {
-    if (!info || !info.price || info.price === "-") return;
+    if (!el || !info || !info.price || info.price === "-") return;
     el.textContent = `${label} ${info.price} (${fmtPct(info.rate)})`;
     el.classList.remove("up", "down");
     el.classList.add(info.rate >= 0 ? "up" : "down");
+  }
+
+  // v1.7 맨 위 초슬림 1줄 시장 바 — 코스피/코스닥 등락률·외인/기관 순매수(억) + 원/달러 환율
+  function fmtFlowNum(v) {
+    const t = String(v == null ? "" : v).replace(/,/g, "").trim();
+    if (!t || t === "-") return "";
+    return t;
+  }
+  function renderMarket(data) {
+    const bar = document.getElementById("mktBar");
+    if (!bar) return;
+    const m = (data && data.market) || null;
+    if (!m) {
+      bar.innerHTML = `<span class="mkt-item"><span class="mkt-label">시장</span> -</span>`;
+      return;
+    }
+    const flowOf = (o) => {
+      const f = fmtFlowNum(o && o.foreign);
+      const i = fmtFlowNum(o && o.institution);
+      if (!f && !i) return "";
+      return `<span class="mkt-flow">(외 ${escHtml(f || "-")}/기 ${escHtml(i || "-")})</span>`;
+    };
+    const idxItem = (label, o) => {
+      const r = Number((o && o.rate) || 0);
+      const cls = r >= 0 ? "up" : "down";
+      return `<span class="mkt-item ${cls}"><span class="mkt-label">${label}</span> ${fmtPct(r)}${flowOf(o)}</span>`;
+    };
+    const fx = m.fx || {};
+    const fxPrice = Number(fx.price || 0);
+    const sep = `<span class="mkt-sep">·</span>`;
+    bar.innerHTML = idxItem("코스피", m.kospi) + sep + idxItem("코스닥", m.kosdaq) + sep +
+      `<span class="mkt-item"><span class="mkt-label">환율</span> ${fxPrice > 0 ? fmt(Math.round(fxPrice)) : "-"}</span>`;
   }
 
   // ----- State -----
@@ -1034,11 +1265,15 @@
   let scanErrorText = "";
   let scanTimeout = null;
   let scanAutoOn = true;
-  let scanIntervalMin = 5;
+  let scanIntervalSec = 60;
   let scanAutoTimer = null;
   let nextScanAt = 0;
   let soundOn = true;
   let testNotifTimer = null;
+  // ----- v1.7 탭 · 일별 기록 상태 -----
+  let activeTab = "leading";
+  let recordsData = null;
+  let recDate = "";
 
   const FORMULA_BADGE = {
     "세력_돌파": ["돌파", "b-breakout"],
@@ -1063,6 +1298,36 @@
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  // v1.7 체크 신호등 · 위험 공시/뉴스 뱃지
+  const SIGNAL_META = {
+    green: ["🟢", "주목"],
+    yellow: ["🟡", "관망"],
+    red: ["🔴", "추격금지"],
+  };
+  function signalEmoji(sig) { return (SIGNAL_META[sig] || SIGNAL_META.yellow)[0]; }
+  function signalText(sig) { const m = SIGNAL_META[sig] || SIGNAL_META.yellow; return m[0] + " " + m[1]; }
+  function signalBadgeEl(sig) {
+    const key = SIGNAL_META[sig] ? sig : "yellow";
+    const el = document.createElement("span");
+    el.className = "sig-badge " + key;
+    el.textContent = signalText(key);
+    return el;
+  }
+  function riskBadgeEl(hasRisk, hasNews) {
+    if (hasRisk) {
+      const el = document.createElement("span");
+      el.className = "badge risk";
+      el.textContent = "⚠️ 공시";
+      return el;
+    }
+    if (hasNews) {
+      const el = document.createElement("span");
+      el.className = "badge news";
+      el.textContent = "📰 뉴스";
+      return el;
+    }
+    return null;
   }
 
   // v1.2 주도주 행과 v1.3 조건검색 행이 함께 쓰는 종목 행 묶음
@@ -1107,7 +1372,8 @@
     const rateEl = document.createElement("span");
     rateEl.className = `s-rate ${scls}`;
     rateEl.textContent = (isLimit ? "↑" : "") + fmtPct(rate);
-    top.append(nameWrap, rateEl);
+    if (opts.scan && s.signal) top.append(nameWrap, signalBadgeEl(s.signal), rateEl);
+    else top.append(nameWrap, rateEl);
 
     const mid = document.createElement("div");
     mid.className = "s-mid";
@@ -1122,6 +1388,10 @@
       fsEl.className = "s-firstseen";
       fsEl.textContent = s.firstSeen;
       priceWrap.appendChild(fsEl);
+    }
+    if (opts.scan) {
+      const rb = riskBadgeEl(s.riskHas, s.newsHas);
+      if (rb) priceWrap.appendChild(rb);
     }
     const tvEl = document.createElement("span");
     tvEl.className = "s-tv";
@@ -1150,8 +1420,7 @@
     currentData = data;
     document.getElementById("stamp").textContent =
       `${data.date || "--.--"}(${data.weekday || "-"}) ${data.time || "--:--"}`;
-    renderIndex(document.getElementById("kospi"), "코스피", data.kospi);
-    renderIndex(document.getElementById("kosdaq"), "코스닥", data.kosdaq);
+    renderMarket(data);
     renderGrid();
   }
 
@@ -1225,6 +1494,169 @@
     return card;
   }
 
+  // ----- v1.7 탭 · 방금 뜬 포착 띠 · 일별 포착 기록 -----
+  function countScanHits() {
+    const results = (scanData && scanData.results) || null;
+    if (!results) return 0;
+    let n = 0;
+    SCAN_SECTIONS.forEach((def) => {
+      const arr = results[def.key];
+      if (Array.isArray(arr)) n += arr.length;
+    });
+    return n;
+  }
+
+  function todayRecords() {
+    if (!recordsData || !recordsData.byDate) return [];
+    const today = recordsData.today || "";
+    const arr = recordsData.byDate[today];
+    return Array.isArray(arr) ? arr : [];
+  }
+
+  function updateTabBadge() {
+    const el = document.getElementById("scanTabCount");
+    if (!el) return;
+    const n = recordsData ? todayRecords().length : countScanHits();
+    el.textContent = String(n);
+    el.classList.toggle("zero", n === 0);
+  }
+
+  function setTab(tab, save) {
+    activeTab = tab === "scan" ? "scan" : "leading";
+    document.querySelectorAll(".tab-btn").forEach((b) => {
+      const on = b.getAttribute("data-tab") === activeTab;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    if (save) { try { localStorage.setItem(LS_TAB, activeTab); } catch (_) {} }
+    renderGrid();
+  }
+
+  function latestHit() {
+    const results = (scanData && scanData.results) || null;
+    if (!results) return null;
+    let best = null;
+    SCAN_SECTIONS.forEach((def) => {
+      const arr = results[def.key];
+      if (!Array.isArray(arr)) return;
+      arr.forEach((s) => {
+        if (!best || String(s.firstSeen || "") > String(best.firstSeen || "")) best = s;
+      });
+    });
+    return best;
+  }
+
+  function updateNewStrip() {
+    const el = document.getElementById("newStrip");
+    const txt = document.getElementById("newStripText");
+    if (!el || !txt) return;
+    const h = latestHit();
+    if (activeTab !== "leading" || !h) { el.hidden = true; return; }
+    txt.textContent = `${h.formula}: ${h.name} (${h.firstSeen || ""}) · ${signalEmoji(h.signal)}`;
+    el.hidden = false;
+  }
+
+  function fmtRecDate(d) {
+    if (!d) return "";
+    const p = String(d).split("-");
+    return p.length === 3 ? `${p[1]}.${p[2]}` : String(d);
+  }
+
+  function buildRecordRow(r) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "rec-row";
+    const pct = Number(r.pct || 0);
+    const top = document.createElement("div");
+    top.className = "rec-top";
+    const nw = document.createElement("span");
+    nw.className = "rec-name-wrap";
+    const nm = document.createElement("span");
+    nm.className = "rec-name";
+    nm.textContent = r.name || "";
+    nw.appendChild(nm);
+    const fb = formulaBadge(r.formula);
+    if (fb) nw.appendChild(fb);
+    nw.appendChild(signalBadgeEl(r.sig));
+    const rb = riskBadgeEl(r.riskHas, r.newsHas);
+    if (rb) nw.appendChild(rb);
+    const pctEl = document.createElement("span");
+    pctEl.className = `rec-pct ${pct >= 0 ? "up" : "down"}`;
+    pctEl.textContent = (pct > 0 ? "+" : "") + pct.toFixed(2) + "%";
+    top.append(nw, pctEl);
+
+    const sub = document.createElement("div");
+    sub.className = "rec-sub";
+    sub.textContent = `${r.time || "--:--"} 포착 ${fmt(r.cp)}원 → ${fmt(r.lastCp)}원`;
+
+    btn.append(top, sub);
+    btn.addEventListener("click", () => openSheet({
+      record: true,
+      code: r.code,
+      name: r.name,
+      formula: r.formula,
+      cp: r.lastCp,
+      prev: r.cp,
+      rate: pct,
+      firstSeen: r.time,
+      sig: r.sig,
+      score: r.score,
+      riskHas: r.riskHas,
+      newsHas: r.newsHas,
+    }, r.formula));
+    return btn;
+  }
+
+  function renderRecordsPanel(grid) {
+    if (query) return;
+    const panel = document.createElement("section");
+    panel.className = "records-panel";
+    const head = document.createElement("div");
+    head.className = "records-head";
+    const title = document.createElement("span");
+    title.textContent = "📅 일별 포착 기록";
+    const cnt = document.createElement("span");
+    cnt.style.fontSize = "11px";
+    head.append(title, cnt);
+    panel.appendChild(head);
+
+    const today = (recordsData && recordsData.today) || "";
+    const dates = (recordsData && Array.isArray(recordsData.dates)) ? recordsData.dates.slice() : [];
+    const allDates = [];
+    if (today) allDates.push(today);
+    dates.forEach((d) => { if (d !== today && allDates.indexOf(d) < 0) allDates.push(d); });
+    if (!recDate || allDates.indexOf(recDate) < 0) recDate = today || (allDates[0] || "");
+    const chips = document.createElement("div");
+    chips.className = "rec-chips";
+    allDates.slice(0, 14).forEach((d) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "rec-chip" + (d === recDate ? " active" : "");
+      b.textContent = d === today ? "오늘" : fmtRecDate(d);
+      b.addEventListener("click", () => { recDate = d; renderGrid(); });
+      chips.appendChild(b);
+    });
+    panel.appendChild(chips);
+
+    const list = document.createElement("div");
+    list.className = "rec-list";
+    const recs = (recordsData && recordsData.byDate && Array.isArray(recordsData.byDate[recDate]))
+      ? recordsData.byDate[recDate] : [];
+    cnt.textContent = `${recs.length}건`;
+    if (!recs.length) {
+      const e = document.createElement("div");
+      e.className = "rec-empty";
+      e.textContent = !recordsData
+        ? "포착 기록 불러오는 중…"
+        : (recDate === today ? "오늘은 아직 포착 기록이 없어" : "이 날짜의 포착 기록이 없어");
+      list.appendChild(e);
+    } else {
+      recs.forEach((r) => list.appendChild(buildRecordRow(r)));
+    }
+    panel.appendChild(list);
+    grid.appendChild(panel);
+  }
+
   function renderGrid() {
     const grid = document.getElementById("grid");
     if (!grid) return;
@@ -1232,18 +1664,33 @@
     grid.innerHTML = "";
     let count = 0;
 
-    // 1~3칸: 조건검색 카드 3장
-    SCAN_SECTIONS.forEach((def) => {
-      const card = buildScanCard(def, q);
-      if (card) { grid.appendChild(card); count++; }
-    });
+    // v1.7 조건검색 탭: 일별 포착 기록 + 조건검색 카드 3장
+    if (activeTab === "scan") {
+      renderRecordsPanel(grid);
+      SCAN_SECTIONS.forEach((def) => {
+        const card = buildScanCard(def, q);
+        if (card) { grid.appendChild(card); count++; }
+      });
+      if (q && count === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = `‘${document.getElementById("searchInput").value.trim()}’ 검색 결과가 없어`;
+        grid.appendChild(empty);
+      }
+      updateTabBadge();
+      updateNewStrip();
+      refreshScanMeta();
+      return;
+    }
 
-    // 4~12칸: 주도 테마 8개 + 개별이슈 1개
+    // v1.7 주도주 탭: 주도 테마 8개 + 개별이슈 1개 (12칸 통합 그리드에서 분리)
     if (!currentData || !Array.isArray(currentData.themes)) {
       const ph = document.createElement("div");
       ph.className = "empty";
       ph.textContent = themeFailed ? "데이터를 불러오지 못했어. 새로고침을 눌러 줘!" : "실시간 강세 테마 불러오는 중…";
       grid.appendChild(ph);
+      updateTabBadge();
+      updateNewStrip();
       return;
     }
 
@@ -1297,6 +1744,8 @@
       empty.textContent = `‘${document.getElementById("searchInput").value.trim()}’ 검색 결과가 없어`;
       grid.appendChild(empty);
     }
+    updateTabBadge();
+    updateNewStrip();
   }
 
   // ----- v1.4 자동검색 · 조건검색 스캔 -----
@@ -1379,6 +1828,17 @@
     }
   }
 
+  // v1.7 주기별 대기 시간 — 모두 '스캔 완료 시점' 기준
+  // 10초(휴식): 완료 후 10초 대기(실제 ~22초 간격) · 30초: 완료 후 최소 15초(목표 주기 30초) · 그 외: 설정 주기 전체
+  function autoWaitMs() {
+    if (scanIntervalSec === 10) return 10000;
+    if (scanIntervalSec === 30) {
+      const dur = (scanData && Number(scanData.elapsedSec)) ? Number(scanData.elapsedSec) * 1000 : 0;
+      return Math.max(15000, 30000 - dur);
+    }
+    return scanIntervalSec * 1000;
+  }
+
   // 완료 시점 기준으로 다음 자동 스캔 예약 (요청 중첩 방지)
   function rescheduleAutoFromNow() {
     if (scanAutoTimer) { clearTimeout(scanAutoTimer); scanAutoTimer = null; }
@@ -1387,7 +1847,7 @@
       refreshScanMeta();
       return;
     }
-    const waitMs = scanIntervalMin * 60000;
+    const waitMs = autoWaitMs();
     nextScanAt = Date.now() + waitMs;
     scanAutoTimer = setTimeout(fireAutoScan, waitMs);
     refreshScanMeta();
@@ -1410,9 +1870,10 @@
       nextScanAt = 0;
       refreshScanMeta();
     } else {
-      // 장외 시간·자동검색 OFF·직전 스캔 직후 등 → 30초 뒤 다시 확인
-      nextScanAt = Date.now() + 30000;
-      scanAutoTimer = setTimeout(fireAutoScan, 30000);
+      // 장외 시간·자동검색 OFF·직전 스캔 직후 등 → 다시 확인
+      const retryMs = scanIntervalSec === 10 ? 5000 : 15000;
+      nextScanAt = Date.now() + retryMs;
+      scanAutoTimer = setTimeout(fireAutoScan, retryMs);
       refreshScanMeta();
     }
   }
@@ -1454,6 +1915,10 @@
     scanData = data;
     scanErrorText = "";
     scanHitMap = (data.hitMap && typeof data.hitMap === "object") ? data.hitMap : {};
+    if (data.records && typeof data.records === "object") {
+      recordsData = data.records;
+      if (!recDate) recDate = recordsData.today || "";
+    }
     renderGrid();
     rescheduleAutoFromNow();
   };
@@ -1466,8 +1931,8 @@
   }
 
   function updateScanIntervalUI() {
-    document.querySelectorAll(".seg-btn[data-scan-min]").forEach((b) => {
-      const on = Number(b.getAttribute("data-scan-min")) === scanIntervalMin;
+    document.querySelectorAll(".seg-btn[data-scan-sec]").forEach((b) => {
+      const on = Number(b.getAttribute("data-scan-sec")) === scanIntervalSec;
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
@@ -1522,9 +1987,9 @@
       try { window.AndroidBridge.setAutoScan(!!on); } catch (_) {}
     }
   }
-  function bridgeSetScanInterval(min) {
+  function bridgeSetScanInterval(sec) {
     if (window.AndroidBridge && typeof window.AndroidBridge.setScanInterval === "function") {
-      try { window.AndroidBridge.setScanInterval(Number(min)); } catch (_) {}
+      try { window.AndroidBridge.setScanInterval(Number(sec)); } catch (_) {}
     }
   }
 
@@ -1544,12 +2009,12 @@
     }
   }
 
-  function setScanInterval(min, save) {
-    scanIntervalMin = SCAN_MIN_OPTIONS.includes(Number(min)) ? Number(min) : 5;
+  function setScanInterval(sec, save) {
+    scanIntervalSec = SCAN_SEC_OPTIONS.includes(Number(sec)) ? Number(sec) : 60;
     updateScanIntervalUI();
     if (save) {
-      try { localStorage.setItem(LS_SCAN_MIN, String(scanIntervalMin)); } catch (_) {}
-      bridgeSetScanInterval(scanIntervalMin);
+      try { localStorage.setItem(LS_SCAN_SEC, String(scanIntervalSec)); } catch (_) {}
+      bridgeSetScanInterval(scanIntervalSec);
     }
     if (scanAutoOn && !scanRunning) rescheduleAutoFromNow();
   }
@@ -1589,28 +2054,69 @@
   }
 
   function openSheet(s, themeName) {
-    const isLimit = Number(s.rate || 0) >= 29.5;
+    const isRecord = !!s.record;
     const cls = Number(s.rate || 0) >= 0 ? "var(--up)" : "var(--down)";
     sheetChartCode = s.code || "";
     sheetStockName = s.name || "";
     loadSheetChart("day_candle"); // 열면 기본은 일봉
-    document.getElementById("shName").textContent = `${s.name} · ${themeName}`;
+    document.getElementById("shName").textContent = isRecord
+      ? `${s.name} · ${s.formula}`
+      : `${s.name} · ${themeName}`;
     const rateEl = document.getElementById("shRate");
-    rateEl.textContent = (isLimit ? "↑" : "") + fmtPct(s.rate);
+    if (isRecord) {
+      const pct = Number(s.rate || 0);
+      rateEl.textContent = (pct > 0 ? "+" : "") + pct.toFixed(2) + "%";
+    } else {
+      rateEl.textContent = (Number(s.rate || 0) >= 29.5 ? "↑" : "") + fmtPct(s.rate);
+    }
     rateEl.style.color = cls;
-    document.getElementById("shGrid").innerHTML = `
+
+    let gridHtml = "";
+    if (isRecord) {
+      gridHtml += `
+      <div class="kv"><div class="kv-k">현재가 (마지막 조회)</div><div class="kv-v">${fmt(s.cp)}원</div></div>
+      <div class="kv"><div class="kv-k">포착가</div><div class="kv-v">${fmt(s.prev)}원</div></div>
+      <div class="kv"><div class="kv-k">포착 이후 수익률</div><div class="kv-v" style="color:${cls}">${(Number(s.rate || 0) > 0 ? "+" : "") + Number(s.rate || 0).toFixed(2)}%</div></div>
+      <div class="kv"><div class="kv-k">최초 포착</div><div class="kv-v">${escHtml(s.firstSeen || "-")}</div></div>`;
+    } else {
+      gridHtml += `
       <div class="kv"><div class="kv-k">현재가 (${s.session || "KRX"})</div><div class="kv-v">${fmt(s.cp)}원</div></div>
       <div class="kv"><div class="kv-k">거래대금</div><div class="kv-v">${s.tv_eok > 0 ? fmt(s.tv_eok) + "억" : "-"}</div></div>
       <div class="kv"><div class="kv-k">시가</div><div class="kv-v">${fmt(s.op)}원</div></div>
       <div class="kv"><div class="kv-k">전일종가</div><div class="kv-v">${fmt(s.prev)}원</div></div>
       <div class="kv"><div class="kv-k">고가</div><div class="kv-v" style="color:var(--up)">${fmt(s.hi)}원</div></div>
-      <div class="kv"><div class="kv-k">저가</div><div class="kv-v" style="color:var(--down)">${fmt(s.lo)}원</div></div>` +
-      (s.firstSeen
-        ? `<div class="kv" style="grid-column:1/-1"><div class="kv-k">최초 포착</div><div class="kv-v">${escHtml(s.firstSeen)}</div></div>`
-        : "") +
-      (s.prevHit
-        ? `<div class="kv" style="grid-column:1/-1"><div class="kv-k">재포착 · 이전 돌파 이력</div><div class="kv-v" style="font-size:12px">${escHtml(s.prevBreakout || "이력 있음")}</div></div>`
-        : "");
+      <div class="kv"><div class="kv-k">저가</div><div class="kv-v" style="color:var(--down)">${fmt(s.lo)}원</div></div>`;
+      if (s.firstSeen) {
+        gridHtml += `<div class="kv" style="grid-column:1/-1"><div class="kv-k">최초 포착</div><div class="kv-v">${escHtml(s.firstSeen)}</div></div>`;
+      }
+      if (s.prevHit) {
+        gridHtml += `<div class="kv" style="grid-column:1/-1"><div class="kv-k">재포착 · 이전 돌파 이력</div><div class="kv-v" style="font-size:12px">${escHtml(s.prevBreakout || "이력 있음")}</div></div>`;
+      }
+    }
+    if (s.signal || s.sig) {
+      const sig = s.signal || s.sig;
+      const scoreStr = (s.score != null && !isRecord) ? ` <span style="font-size:11px;color:var(--muted);font-weight:600">(${Number(s.score || 0)}점)</span>` : "";
+      gridHtml += `<div class="kv" style="grid-column:1/-1"><div class="kv-k">체크 신호등</div><div class="kv-v">${signalText(sig)}${scoreStr}</div></div>`;
+    }
+    document.getElementById("shGrid").innerHTML = gridHtml;
+
+    const newsBox = document.getElementById("shNews");
+    if (newsBox) {
+      const items = Array.isArray(s.riskItems) ? s.riskItems.slice(0, 3) : [];
+      if (items.length) {
+        newsBox.hidden = false;
+        newsBox.innerHTML = `<div class="sheet-news-title">최근 공시 · 뉴스 (최대 3건)</div>` +
+          items.map((it) => {
+            const isRisk = (it.type === "공시" && s.riskHas) || (s.riskHas && it.type !== "공시");
+            return `<div class="sheet-news-item"><span class="sn-type${isRisk ? " risk" : ""}">${escHtml(it.type || "")}</span>` +
+              `<span class="sn-title">${escHtml(it.title || "")}</span><span class="sn-when">${escHtml(it.when || "")}</span></div>`;
+          }).join("");
+      } else {
+        newsBox.hidden = true;
+        newsBox.innerHTML = "";
+      }
+    }
+
     document.getElementById("shNaver").href = `https://m.stock.naver.com/domestic/stock/${encodeURIComponent(s.code)}/total`;
     document.getElementById("backdrop").classList.add("open");
   }
@@ -1794,8 +2300,8 @@
   document.getElementById("scanAutoBtn").addEventListener("click", () => setScanAuto(!scanAutoOn, true));
   document.getElementById("soundBtn").addEventListener("click", () => setSound(!soundOn, true));
   document.getElementById("testNotifBtn").addEventListener("click", fireTestNotification);
-  document.querySelectorAll(".seg-btn[data-scan-min]").forEach((b) => {
-    b.addEventListener("click", () => setScanInterval(Number(b.getAttribute("data-scan-min")), true));
+  document.querySelectorAll(".seg-btn[data-scan-sec]").forEach((b) => {
+    b.addEventListener("click", () => setScanInterval(Number(b.getAttribute("data-scan-sec")), true));
   });
   try {
     scanAutoOn = localStorage.getItem(LS_SCAN_AUTO) !== "0";
@@ -1803,15 +2309,30 @@
     scanAutoOn = true;
   }
   try {
-    const savedMin = Number(localStorage.getItem(LS_SCAN_MIN));
-    if (SCAN_MIN_OPTIONS.includes(savedMin)) scanIntervalMin = savedMin;
+    const savedSec = Number(localStorage.getItem(LS_SCAN_SEC));
+    if (SCAN_SEC_OPTIONS.includes(savedSec)) {
+      scanIntervalSec = savedSec;
+    } else {
+      // v1.6 이전(분 단위) 저장값 마이그레이션
+      const oldMin = Number(localStorage.getItem(LS_SCAN_MIN));
+      if (oldMin === 1 || oldMin === 3 || oldMin === 5) scanIntervalSec = oldMin * 60;
+    }
   } catch (_) {
-    scanIntervalMin = 5;
+    scanIntervalSec = 60;
   }
   updateScanAutoUI();
   updateScanIntervalUI();
   bridgeSetScanAuto(scanAutoOn);
-  bridgeSetScanInterval(scanIntervalMin);
+  bridgeSetScanInterval(scanIntervalSec);
+
+  // v1.7 탭 초기화 · 이벤트
+  try { activeTab = localStorage.getItem(LS_TAB) === "scan" ? "scan" : "leading"; } catch (_) { activeTab = "leading"; }
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.addEventListener("click", () => setTab(b.getAttribute("data-tab"), true));
+  });
+  const newStripEl = document.getElementById("newStrip");
+  if (newStripEl) newStripEl.addEventListener("click", () => setTab("scan", true));
+  setTab(activeTab, false);
   try {
     soundOn = localStorage.getItem(LS_SOUND_ON) !== "0";
   } catch (_) {
