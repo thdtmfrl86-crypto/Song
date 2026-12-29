@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>오늘의 주도주</title>
+<style>
+  :root {
+    --bg: #f3f5f8;
+    --surface: #ffffff;
+    --surface-sub: #f8fafc;
+    --line: #e2e8f0;
+    --line-strong: #cbd5e1;
+    --text: #0f172a;
+    --muted: #64748b;
+    --up: #dc2626;
+    --up-bg: #fee2e2;
+    --up-tint: #fff6f6;
+    --down: #2563eb;
+    --down-bg: #dbeafe;
+    --down-tint: #eff6ff;
+    --wick: #334155;
+    --axis: #cbd5e1;
+    --shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-sub: #0f172a;
+      --line: #334155;
+      --line-strong: #475569;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --up: #f87171;
+      --up-bg: rgba(248, 113, 113, 0.16);
+      --up-tint: rgba(248, 113, 113, 0.08);
+      --down: #60a5fa;
+      --down-bg: rgba(96, 165, 250, 0.16);
+      --down-tint: rgba(96, 165, 250, 0.08);
+      --wick: #cbd5e1;
+      --axis: #475569;
+      --shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Pretendard", -apple-system, BlinkMacSystemFont, sans-serif;
+    line-height: 1.35;
+  }
+  .wrap {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
+  }
+  .topbar {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow: var(--shadow);
+    margin-bottom: 12px;
+  }
+  .title-group {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+  .title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  .stamp {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .meta-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .idx-pill {
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 5px 9px;
+    border-radius: 8px;
+    background: var(--surface-sub);
+    border: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
+  .idx-pill.up { color: var(--up); }
+  .idx-pill.down { color: var(--down); }
+  .btn-refresh {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: transform 0.1s ease, opacity 0.15s ease;
+  }
+  .btn-refresh:active { transform: scale(0.96); opacity: 0.8; }
+  .btn-refresh.loading { opacity: 0.6; pointer-events: none; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  @media (min-width: 680px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (min-width: 1040px) {
+    .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+  .card-head {
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card-head.up { background: var(--up-tint); }
+  .card-head.down { background: var(--down-tint); }
+  .theme-name {
+    font-size: 15.5px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .avg-pill {
+    flex-shrink: 0;
+    font-size: 13px;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .avg-pill.up { color: var(--up); background: var(--up-bg); border: 1px solid var(--up); }
+  .avg-pill.down { color: var(--down); background: var(--down-bg); border: 1px solid var(--down); }
+  .card-desc {
+    padding: 8px 14px;
+    font-size: 12.5px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .stock-row {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    padding: 10px 14px;
+    min-height: 58px;
+    display: grid;
+    grid-template-columns: minmax(96px, 1.15fr) minmax(88px, 1.1fr) minmax(72px, 0.85fr);
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+    transition: background 0.1s ease;
+  }
+  .stock-row:last-child { border-bottom: 0; }
+  .stock-row:active { background: var(--surface-sub); }
+  .s-left { min-width: 0; }
+  .s-name {
+    font-size: 13.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .nxt-tag {
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--down-bg);
+    color: var(--down);
+    flex-shrink: 0;
+  }
+  .s-price {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    margin-top: 2px;
+  }
+  .s-bar { display: flex; align-items: center; justify-content: center; }
+  .s-right { text-align: right; font-variant-numeric: tabular-nums; }
+  .s-rate { font-size: 13.5px; font-weight: 800; }
+  .s-rate.up { color: var(--up); }
+  .s-rate.down { color: var(--down); }
+  .s-tv { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+  .hint {
+    text-align: center;
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 12px;
+  }
+  .empty {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  /* Bottom sheet modal */
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.48);
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 100;
+    padding: 16px;
+  }
+  .backdrop.open { display: flex; }
+  .sheet {
+    width: 100%;
+    max-width: 440px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 18px;
+    padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  }
+  .sheet-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .sheet-title { font-size: 18px; font-weight: 800; margin: 0; }
+  .sheet-rate { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .sheet-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .kv {
+    background: var(--surface-sub);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .kv-k { font-size: 11px; color: var(--muted); }
+  .kv-v { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .sheet-actions { display: flex; gap: 8px; }
+  .btn-close, .btn-link {
+    flex: 1;
+    min-height: 44px;
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-sub);
+    color: var(--text);
+  }
+  .btn-link {
+    background: var(--text);
+    color: var(--surface);
+    border-color: var(--text);
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="title-group">
+        <h1 class="title">오늘의 주도주</h1>
+        <span class="stamp" id="stamp">--.-- --:--</span>
+      </div>
+      <div class="meta-right">
+        <span class="idx-pill" id="kospi">코스피 -</span>
+        <span class="idx-pill" id="kosdaq">코스닥 -</span>
+        <button class="btn-refresh" id="refreshBtn" type="button" aria-label="새로고침">↻ 새로고침</button>
+      </div>
+    </div>
+    <div class="grid" id="grid">
+      <div class="empty">실시간 강세 테마 불러오는 중…</div>
+    </div>
+    <div class="hint">기준: 중앙 세로선 전일종가 · 가로 바 좌우 -30% ~ +30% (시가~종가 몸통, 저가~고가 꼬리)</div>
+  </div>
+
+  <div class="backdrop" id="backdrop" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 class="sheet-title" id="shName">-</h2>
+        <span class="sheet-rate" id="shRate">-</span>
+      </div>
+      <div class="sheet-grid" id="shGrid"></div>
+      <div class="sheet-actions">
+        <button class="btn-close" id="shClose" type="button">닫기</button>
+        <a class="btn-link" id="shNaver" href="https://m.stock.naver.com" target="_blank" rel="noopener">네이버 증권</a>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function() {
+  const fmt = (n) => Number(n || 0).toLocaleString("ko-KR");
+  const fmtPct = (v) => (v > 0 ? "+" : "") + Number(v || 0).toFixed(2) + "%";
+
+  function candleSVG(s) {
+    const W = 104, H = 26, mid = W / 2, y = H / 2;
+    const prev = s.prev > 0 ? s.prev : (s.cp || 1);
+    const scale = 30;
+    const px = (val) => {
+      const pct = Math.max(-scale, Math.min(scale, ((val - prev) / prev) * 100));
+      return mid + (pct / scale) * (W / 2 - 4);
+    };
+    const xLo = px(s.lo || s.cp);
+    const xHi = px(s.hi || s.cp);
+    const xOp = px(s.op || s.cp);
+    const xCp = px(s.cp);
+    const bx = Math.min(xOp, xCp);
+    const bw = Math.max(Math.abs(xCp - xOp), 3.5);
+    const isUp = s.cp >= (s.op || s.cp);
+    const color = isUp ? "var(--up)" : "var(--down)";
+
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+      <line x1="2" y1="${y}" x2="${W - 2}" y2="${y}" stroke="var(--axis)" stroke-width="1.5" />
+      <line x1="${mid}" y1="${y - 8}" x2="${mid}" y2="${y + 8}" stroke="var(--muted)" stroke-width="1.2" opacity="0.7" />
+      <line x1="${xLo.toFixed(1)}" y1="${y}" x2="${xHi.toFixed(1)}" y2="${y}" stroke="var(--wick)" stroke-width="1.6" />
+      <rect x="${bx.toFixed(1)}" y="${y - 6}" width="${bw.toFixed(1)}" height="12" rx="1.5" fill="${color}" />
+    </svg>`;
+  }
+
+  function renderIndex(el, label, info) {
+    if (!info || !info.price) return;
+    el.textContent = `${label} ${info.price} (${fmtPct(info.rate)})`;
+    el.classList.remove("up", "down");
+    el.classList.add(info.rate >= 0 ? "up" : "down");
+  }
+
+  function render(data) {
+    if (!data || !Array.isArray(data.themes) || data.themes.length === 0) {
+      document.getElementById("grid").innerHTML = `<div class="empty">데이터를 불러오지 못했어. 새로고침을 눌러 줘!</div>`;
+      return;
+    }
+    const stamp = `${data.date || "--.--"}(${data.weekday || "-"}) ${data.time || "--:--"}`;
+    document.getElementById("stamp").textContent = stamp;
+    renderIndex(document.getElementById("kospi"), "코스피", data.kospi);
+    renderIndex(document.getElementById("kosdaq"), "코스닥", data.kosdaq);
+
+    const grid = document.getElementById("grid");
+    grid.innerHTML = "";
+    data.themes.forEach((th) => {
+      const avg = Number(th.avgRate ?? th.themeRate ?? 0);
+      const cls = avg >= 0 ? "up" : "down";
+      const card = document.createElement("section");
+      card.className = "card";
+
+      const head = document.createElement("div");
+      head.className = `card-head ${cls}`;
+      head.innerHTML = `<span class="theme-name"></span><span class="avg-pill ${cls}">${fmtPct(avg)}</span>`;
+      head.querySelector(".theme-name").textContent = th.name;
+      card.appendChild(head);
+
+      const desc = document.createElement("div");
+      desc.className = "card-desc";
+      desc.textContent = th.desc || `상승 ${th.riseCount} · 하락 ${th.fallCount}`;
+      card.appendChild(desc);
+
+      (th.stocks || []).forEach((s) => {
+        const scls = Number(s.rate || 0) >= 0 ? "up" : "down";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "stock-row";
+        btn.innerHTML = `
+          <div class="s-left">
+            <div class="s-name"><span class="nm"></span>${s.session === "NXT" ? '<span class="nxt-tag">NXT</span>' : ''}</div>
+            <div class="s-price">${fmt(s.cp)}원</div>
+          </div>
+          <div class="s-bar">${candleSVG(s)}</div>
+          <div class="s-right">
+            <div class="s-rate ${scls}">${fmtPct(s.rate)}</div>
+            <div class="s-tv">${s.tv_eok > 0 ? fmt(s.tv_eok) + "억" : "-"}</div>
+          </div>`;
+        btn.querySelector(".nm").textContent = s.name;
+        btn.addEventListener("click", () => openSheet(s, th.name));
+        card.appendChild(btn);
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  function openSheet(s, themeName) {
+    const cls = Number(s.rate || 0) >= 0 ? "var(--up)" : "var(--down)";
+    document.getElementById("shName").textContent = `${s.name} · ${themeName}`;
+    const rateEl = document.getElementById("shRate");
+    rateEl.textContent = fmtPct(s.rate);
+    rateEl.style.color = cls;
+    document.getElementById("shGrid").innerHTML = `
+      <div class="kv"><div class="kv-k">현재가 (${s.session || "KRX"})</div><div class="kv-v">${fmt(s.cp)}원</div></div>
+      <div class="kv"><div class="kv-k">거래대금</div><div class="kv-v">${s.tv_eok > 0 ? fmt(s.tv_eok) + "억" : "-"}</div></div>
+      <div class="kv"><div class="kv-k">시가</div><div class="kv-v">${fmt(s.op)}원</div></div>
+      <div class="kv"><div class="kv-k">전일종가</div><div class="kv-v">${fmt(s.prev)}원</div></div>
+      <div class="kv"><div class="kv-k">고가</div><div class="kv-v" style="color:var(--up)">${fmt(s.hi)}원</div></div>
+      <div class="kv"><div class="kv-k">저가</div><div class="kv-v" style="color:var(--down)">${fmt(s.lo)}원</div></div>`;
+    document.getElementById("shNaver").href = `https://m.stock.naver.com/domestic/stock/${encodeURIComponent(s.code)}/total`;
+    document.getElementById("backdrop").classList.add("open");
+  }
+
+  document.getElementById("shClose").addEventListener("click", () => {
+    document.getElementById("backdrop").classList.remove("open");
+  });
+  document.getElementById("backdrop").addEventListener("click", (e) => {
+    if (e.target.id === "backdrop") e.target.classList.remove("open");
+  });
+
+  let loadingTimer = null;
+  function startLoading() {
+    const btn = document.getElementById("refreshBtn");
+    btn.classList.add("loading");
+    btn.textContent = "불러오는 중…";
+    if (loadingTimer) clearTimeout(loadingTimer);
+    loadingTimer = setTimeout(() => {
+      finishLoading();
+      if (document.querySelectorAll("#grid .card").length === 0) render(null);
+    }, 25000);
+  }
+  function finishLoading() {
+    if (loadingTimer) { clearTimeout(loadingTimer); loadingTimer = null; }
+    const btn = document.getElementById("refreshBtn");
+    btn.classList.remove("loading");
+    btn.textContent = "↻ 새로고침";
+  }
+
+  function refresh() {
+    startLoading();
+    if (window.AndroidBridge && typeof window.AndroidBridge.requestLive === "function") {
+      try {
+        window.AndroidBridge.requestLive();
+      } catch (_) {
+        finishLoading();
+        render(null);
+      }
+    } else {
+      finishLoading();
+      render(null);
+    }
+  }
+
+  // Called from MainActivity via webView.evaluateJavascript("window.onNativeData(...)")
+  window.onNativeData = function(payload) {
+    try {
+      const data = typeof payload === "string" ? JSON.parse(payload) : payload;
+      render(data);
+    } catch (_) {
+      render(null);
+    } finally {
+      finishLoading();
+    }
+  };
+
+  document.getElementById("refreshBtn").addEventListener("click", refresh);
+  refresh();
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refresh();
+  });
+})();
+</script>
+</body>
+</html>
