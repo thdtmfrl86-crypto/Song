@@ -775,6 +775,90 @@
   .naver-subtabs { display: flex; justify-content: center; background: var(--surface-sub); border-bottom: 1px solid var(--line); padding: 4px 0; }
   .naver-subtabs .chart-tab { height: 24px; border: 1px solid var(--line-strong); border-radius: 7px; margin: 0 3px; }
   .naver-subtabs .chart-tab + .chart-tab { border-left: 1px solid var(--line-strong); }
+
+  /* v1.8.1 핵심 매매 타점 요약 2×2 박스 (차트 바로 아래 · 현재가 그리드 바로 위) */
+  .target-summary {
+    margin: 0 0 12px;
+    padding: 10px 10px 11px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .target-summary[hidden] { display: none; }
+  .ts-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  .ts-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: clamp(11.5px, 3.75vw, 14.5px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ts-base {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: clamp(8.5px, 2.6vw, 10.5px);
+    font-weight: 600;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ts-card {
+    min-width: 0;
+    padding: 7px 8px 8px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .ts-label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: clamp(9px, 2.75vw, 11.5px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    line-height: 1.25;
+  }
+  .ts-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .ts-value {
+    margin-top: 2px;
+    font-size: clamp(11px, 3.6vw, 15px);
+    font-weight: 800;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .ts-sub {
+    margin-top: 1px;
+    font-size: clamp(8.5px, 2.7vw, 10.5px);
+    font-weight: 600;
+    color: #475569;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .ts-buy1 { background: #f0fdf4; border-color: #22c55e; color: #16a34a; }
+  .ts-buy2 { background: #fefce8; border-color: #f59e0b; color: #b45309; }
+  .ts-resist { background: #fef2f2; border-color: #ef4444; color: #dc2626; }
+  .ts-stop { background: #f0f9ff; border-color: #0ea5e9; color: #0369a1; }
   .sheet-head {
     display: flex;
     align-items: baseline;
@@ -1390,6 +1474,34 @@
             <button type="button" class="chart-tab" data-chart="week" aria-pressed="false">주봉</button>
           </div>
           <img id="shChartImg" class="chart-img" alt="종목 차트" referrerpolicy="no-referrer">
+        </div>
+      </div>
+      <div class="target-summary" id="shTargetSummary" aria-label="핵심 매매 타점 요약" hidden>
+        <div class="ts-head">
+          <span class="ts-title" id="shTsTitle">핵심 매매 타점 요약 (일봉 기준)</span>
+          <span class="ts-base" id="shTsBase">현재가 -원 기준</span>
+        </div>
+        <div class="ts-grid">
+          <div class="ts-card ts-buy1">
+            <div class="ts-label"><i class="ts-dot"></i><span>1차 매수존 (눌림목)</span></div>
+            <div class="ts-value" id="shTsBuy1">-</div>
+            <div class="ts-sub">5~10선 지지 구간</div>
+          </div>
+          <div class="ts-card ts-buy2">
+            <div class="ts-label"><i class="ts-dot"></i><span>2차 눌림존 (38~50%)</span></div>
+            <div class="ts-value" id="shTsBuy2">-</div>
+            <div class="ts-sub">피보나치 되돌림</div>
+          </div>
+          <div class="ts-card ts-resist">
+            <div class="ts-label"><i class="ts-dot"></i><span>저항대 (전고점 · 익절)</span></div>
+            <div class="ts-value" id="shTsResist">-</div>
+            <div class="ts-sub" id="shTsResistSub">현재가 대비 -</div>
+          </div>
+          <div class="ts-card ts-stop">
+            <div class="ts-label"><i class="ts-dot"></i><span>손절 참고선</span></div>
+            <div class="ts-value" id="shTsStop">-</div>
+            <div class="ts-sub" id="shTsStopSub">현재가 대비 - 이탈</div>
+          </div>
         </div>
       </div>
       <div class="sheet-grid" id="shGrid"></div>
@@ -2273,6 +2385,7 @@
   let sheetNaverType = "day_candle"; // day_candle | day_area | week (네이버 원본 이미지)
   let sheetChartCode = "";
   let sheetStockName = "";
+  let sheetStockCp = 0; // v1.8.1 타점 요약 박스 기준 현재가 — 종목 상세 cp(실시간) 우선, 없으면 차트 마지막 종가
   let sheetZoneOn = true;
   let sheetCandles = {};   // "code|tf" -> { ts, tf, bars, error }
   let sheetCandleReq = {}; // "code|tf" -> 마지막 요청 시각(ms)
@@ -2535,6 +2648,185 @@
     }
     el.hidden = false;
     el.innerHTML = s;
+  }
+
+  // ----- v1.8.1 핵심 매매 타점 요약 2×2 박스 (현재 차트 탭의 존 계산값으로 갱신) -----
+  const TARGET_TF_LABEL = { day: "일봉", week: "주봉", min: "분봉" };
+
+  function fmtTargetPct(level, price) {
+    if (!(price > 0) || level == null || !isFinite(Number(level))) return "-";
+    const raw = ((Number(level) - price) / price) * 100;
+    let n = Math.round(raw * 10) / 10;
+    if (n === 0) n = 0; // -0.0 방지
+    return (n >= 0 ? "+" : "") + n.toFixed(1) + "%";
+  }
+
+  // 좁은 폰 폭에서도 가격 문자열이 줄 바꿈·겹침 없이 들어가게 카드 안쪽 폭에 맞춰 글자 크기를 조정
+  let __tsMeasureCtx = null;
+  function measureTargetText(text, fs, family, weight) {
+    try {
+      if (!__tsMeasureCtx) {
+        const c = document.createElement("canvas");
+        if (!c || typeof c.getContext !== "function") return 0;
+        __tsMeasureCtx = c.getContext("2d");
+      }
+      if (!__tsMeasureCtx || typeof __tsMeasureCtx.measureText !== "function") return 0;
+      __tsMeasureCtx.font = (weight || 800) + " " + fs + "px " + family;
+      const m = __tsMeasureCtx.measureText(text);
+      return Number(m && m.width) || 0;
+    } catch (_) { return 0; }
+  }
+
+  function fitTargetValue(el, text, maxFs, minFs) {
+    if (!el) return;
+    el.textContent = text;
+    const avail = Number(el.clientWidth) || 0;
+    if (!avail) return;
+    let family = "\"Pretendard\", -apple-system, BlinkMacSystemFont, sans-serif";
+    try {
+      if (window.getComputedStyle) {
+        const cs = window.getComputedStyle(el);
+        if (cs && cs.fontFamily) family = cs.fontFamily;
+      }
+    } catch (_) {}
+    const lsEm = 0.02; // CSS letter-spacing: -0.02em
+    const fitAt = (fs) => {
+      const w = measureTargetText(text, fs, family, 800);
+      if (!(w > 0)) return 0;
+      return Math.max(0, w - fs * lsEm * Math.max(0, text.length - 1));
+    };
+    let fs;
+    if (measureTargetText(text, maxFs, family, 800) > 0) {
+      // 실제 글꼴 폭으로 이분 탐색 (0.5px 여유)
+      let lo = minFs, hi = maxFs;
+      if (fitAt(maxFs) + 0.5 <= avail) {
+        fs = maxFs;
+      } else {
+        for (let k = 0; k < 8; k++) {
+          const mid = (lo + hi) / 2;
+          if (fitAt(mid) + 0.5 <= avail) lo = mid; else hi = mid;
+        }
+        fs = lo;
+      }
+    } else {
+      // 캔버스를 못 쓰는 환경: 글자 수로 추정 (숫자 0.6em · 구두점 0.32em · ~ 0.55em · +-% 0.45em · 원 1em)
+      let units = 0;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text.charAt(i);
+        if (ch >= "0" && ch <= "9") units += 0.6;
+        else if (ch === "," || ch === "." || ch === " ") units += 0.32;
+        else if (ch === "~") units += 0.55;
+        else if (ch === "+" || ch === "-" || ch === "%") units += 0.45;
+        else units += 1.0;
+      }
+      if (!(units > 0)) units = 1;
+      fs = (avail / units) * 0.97;
+    }
+    if (fs > maxFs) fs = maxFs;
+    if (fs < minFs) fs = minFs;
+    el.style.fontSize = fs.toFixed(1) + "px";
+  }
+
+  // 헤더 좌(제목)·우(현재가 기준)가 한 줄에 다 들어가게 필요할 때만 두 글자 크기를 함께 줄인다
+  function fitTargetHeader() {
+    const head = document.querySelector ? document.querySelector("#shTargetSummary .ts-head") : null;
+    const titleEl = document.getElementById("shTsTitle");
+    const baseEl = document.getElementById("shTsBase");
+    if (!head || !titleEl || !baseEl) return;
+    titleEl.style.fontSize = "";
+    baseEl.style.fontSize = "";
+    const avail = Number(head.clientWidth) || 0;
+    if (!avail) return;
+    let ts = 0, bs = 0, tf = "", bf = "";
+    try {
+      if (window.getComputedStyle) {
+        const tcs = window.getComputedStyle(titleEl), bcs = window.getComputedStyle(baseEl);
+        ts = parseFloat(tcs.fontSize) || 0; bs = parseFloat(bcs.fontSize) || 0;
+        tf = tcs.fontFamily || ""; bf = bcs.fontFamily || "";
+      }
+    } catch (_) {}
+    if (!(ts > 0) || !(bs > 0)) return;
+    if (!(measureTargetText(titleEl.textContent, ts, tf, 800) > 0)) return;
+    const gap = 4;
+    const total = (k) => {
+      const tw = measureTargetText(titleEl.textContent, ts * k, tf, 800);
+      const bw = measureTargetText(baseEl.textContent, bs * k, bf, 600);
+      return Math.max(0, tw - ts * k * 0.02 * Math.max(0, titleEl.textContent.length - 1)) + Math.max(0, bw) + gap;
+    };
+    let k = 1;
+    if (total(1) > avail) {
+      let lo = 0.55, hi = 1;
+      for (let i = 0; i < 8; i++) {
+        const mid = (lo + hi) / 2;
+        if (total(mid) <= avail - 0.5) lo = mid; else hi = mid;
+      }
+      k = lo;
+    }
+    if (k < 1) {
+      titleEl.style.fontSize = Math.max(10, ts * k).toFixed(1) + "px";
+      baseEl.style.fontSize = Math.max(7.5, bs * k).toFixed(1) + "px";
+    }
+  }
+
+  function fitTargetLabel(labelEl) {
+    if (!labelEl) return;
+    const span = labelEl.querySelector ? labelEl.querySelector("span") : null;
+    if (!span) return;
+    labelEl.style.fontSize = "";
+    let fs = 0, fam = "";
+    try {
+      if (window.getComputedStyle) {
+        const cs = window.getComputedStyle(labelEl);
+        fs = parseFloat(cs.fontSize) || 0; fam = cs.fontFamily || "";
+      }
+    } catch (_) {}
+    if (!(fs > 0)) return;
+    const avail = (Number(labelEl.clientWidth) || 0) - 12; // 색 점 7px + 간격 5px
+    if (!(avail > 0)) return;
+    const text = span.textContent || "";
+    const w = measureTargetText(text, fs, fam, 800);
+    if (!(w > 0)) return;
+    const adj = Math.max(0, w - fs * 0.02 * Math.max(0, text.length - 1));
+    if (adj + 0.5 <= avail) return;
+    const nfs = Math.max(8.5, fs * ((avail - 0.5) / adj));
+    labelEl.style.fontSize = nfs.toFixed(1) + "px";
+  }
+
+  function renderTargetSummary(model) {
+    const box = document.getElementById("shTargetSummary");
+    if (!box) return;
+    if (!model || !model.ok || sheetChartMode === "naver") { box.hidden = true; return; }
+    const tfLabel = TARGET_TF_LABEL[model.tf] || "일봉";
+    const lastC = model.last ? Number(model.last.c) : 0;
+    const price = (sheetStockCp > 0) ? sheetStockCp : (lastC > 0 ? lastC : 0);
+    const titleEl = document.getElementById("shTsTitle");
+    const baseEl = document.getElementById("shTsBase");
+    box.hidden = false; // 먼저 보이게 해야 clientWidth로 글자 크기를 맞출 수 있다
+    if (titleEl) titleEl.textContent = "핵심 매매 타점 요약 (" + tfLabel + " 기준)";
+    if (baseEl) baseEl.textContent = price > 0 ? ("현재가 " + fmtPrice(price) + "원 기준") : "현재가 -원 기준";
+
+    const pb = model.zones ? model.zones.pullback : null;
+    const buy1 = (pb && pb.top != null && pb.bottom != null)
+      ? fmtPrice(pb.bottom) + " ~ " + fmtPrice(pb.top) + "원" : "-";
+    const buy2 = (model.fib50 != null && model.fib382 != null)
+      ? fmtPrice(model.fib50) + " ~ " + fmtPrice(model.fib382) + "원" : "-";
+    const resist = model.prevHigh != null ? fmtPrice(model.prevHigh) + "원" : "-";
+    const stop = model.stopRef != null ? fmtPrice(model.stopRef) + "원" : "-";
+
+    const rSub = document.getElementById("shTsResistSub");
+    const sSub = document.getElementById("shTsStopSub");
+    if (rSub) rSub.textContent = "현재가 대비 " + fmtTargetPct(model.prevHigh, price);
+    if (sSub) sSub.textContent = "현재가 대비 " + fmtTargetPct(model.stopRef, price) + " 이탈";
+
+    fitTargetHeader();
+    if (document.querySelectorAll) {
+      const labels = document.querySelectorAll("#shTargetSummary .ts-label");
+      for (let li = 0; li < labels.length; li++) fitTargetLabel(labels[li]);
+    }
+    fitTargetValue(document.getElementById("shTsBuy1"), buy1, 15.5, 8.5);
+    fitTargetValue(document.getElementById("shTsBuy2"), buy2, 15.5, 8.5);
+    fitTargetValue(document.getElementById("shTsResist"), resist, 15.5, 8.5);
+    fitTargetValue(document.getElementById("shTsStop"), stop, 15.5, 8.5);
   }
 
   // Canvas 캔들 차트 (devicePixelRatio 대응 · 다크 고대비) — 반환값은 터치 크로스헤어용 좌표 정보
@@ -2861,6 +3153,7 @@
       sheetChartModel = null; sheetChartGeom = null;
       if (radar) { radar.hidden = true; radar.innerHTML = ""; }
       if (hud) { hud.hidden = true; hud.innerHTML = ""; }
+      renderTargetSummary(null);
       if (msg) { msg.hidden = false; msg.textContent = "종목 정보가 없어"; }
       return;
     }
@@ -2871,6 +3164,7 @@
       sheetChartModel = model;
       sheetChartGeom = drawZoneCanvas(model, { crossIdx: sheetCrossIdx, crossY: sheetCrossY });
       renderRadarBar(model);
+      renderTargetSummary(model);
       const absIdx = (sheetCrossIdx >= 0 && sheetChartGeom) ? sheetChartGeom.start + sheetCrossIdx : -1;
       renderChartHud(model, absIdx);
       return;
@@ -2878,6 +3172,7 @@
     sheetChartModel = null; sheetChartGeom = null;
     if (radar) { radar.hidden = true; radar.innerHTML = ""; }
     if (hud) { hud.hidden = true; hud.innerHTML = ""; }
+    renderTargetSummary(null);
     if (msg) {
       msg.hidden = false;
       if (cached && cached.error) msg.textContent = "차트 데이터를 불러오지 못했어 · 위 '네이버원본'으로 확인해";
@@ -2903,6 +3198,7 @@
       const radar = document.getElementById("shRadarBar"); if (radar) { radar.hidden = true; radar.innerHTML = ""; }
       const hud = document.getElementById("shChartHud"); if (hud) { hud.hidden = true; hud.innerHTML = ""; }
       sheetChartModel = null; sheetChartGeom = null;
+      renderTargetSummary(null);
       loadSheetChart(sheetNaverType || "day_candle");
       return;
     }
@@ -2974,6 +3270,8 @@
     fmtPrice: fmtPrice,
     fmtVol: fmtVol,
     fmtBarDate: fmtBarDate,
+    renderTargetSummary: renderTargetSummary,
+    fmtTargetPct: fmtTargetPct,
     getModel: function() { return sheetChartModel; },
     getState: function() { return { mode: sheetChartMode, naverType: sheetNaverType, zoneOn: sheetZoneOn, crossIdx: sheetCrossIdx, geom: sheetChartGeom }; }
   };
@@ -3190,6 +3488,7 @@
     const cls = Number(s.rate || 0) >= 0 ? "var(--up)" : "var(--down)";
     sheetChartCode = s.code || "";
     sheetStockName = s.name || "";
+    sheetStockCp = Number(s.cp) > 0 ? Number(s.cp) : 0; // v1.8.1 타점 요약 기준 현재가
     // 차트 렌더는 시트를 화면에 표시한 뒤(아래 backdrop.open 다음) 실행 — 숨김 상태에서 캔버스 폭이 0이 되는 걸 막는다
     document.getElementById("shName").textContent = isRecord
       ? `${s.name} · ${s.formula}`
