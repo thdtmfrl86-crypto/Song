@@ -5,10 +5,15 @@ import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +25,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -71,6 +77,8 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var autoScanEnabled = true
     @Volatile
+    private var soundEnabled = true
+    @Volatile
     private var lastScanDoneMs = 0L
     private var initialAutoScanStarted = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -113,6 +121,22 @@ class MainActivity : AppCompatActivity() {
             val m = if (minutes == 1 || minutes == 3 || minutes == 5) minutes else 5
             getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).edit().putInt("scan_interval_min", m).apply()
         }
+
+        @JavascriptInterface
+        fun setSoundEnabled(enabled: Boolean) {
+            soundEnabled = enabled
+            getSharedPreferences(SCAN_PREFS, MODE_PRIVATE).edit().putBoolean("sound_enabled", enabled).apply()
+        }
+
+        // 반환값: "sent"(발송) · "permission"(권한 요청함) · "disabled"(알림 꺼짐)
+        @JavascriptInterface
+        fun testNotification(): String = sendTestNotification()
+
+        // 종목코드를 클립보드에 복사한 뒤 한국투자증권 앱(신MTS → 구 스마트 → 플레이스토어)을 연다.
+        @JavascriptInterface
+        fun openKoreaInvest(code: String, name: String) {
+            runOnUiThread { launchKoreaInvest(code, name) }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -121,6 +145,7 @@ class MainActivity : AppCompatActivity() {
 
         val scanPrefs = getSharedPreferences(SCAN_PREFS, MODE_PRIVATE)
         autoScanEnabled = scanPrefs.getBoolean("scan_auto", true)
+        soundEnabled = scanPrefs.getBoolean("sound_enabled", true)
         lastScanDoneMs = scanPrefs.getLong("last_scan_done_at", 0L)
         createNotificationChannel()
         requestNotificationPermissionIfNeeded()
@@ -289,6 +314,7 @@ class MainActivity : AppCompatActivity() {
         val isIndividual: Boolean = false
     ) {
         var avgRate: Double = themeRate
+        var totalTv: Long = 0
     }
 
     private fun isExcludedIndividual(name: String, endType: String): Boolean {
@@ -717,6 +743,18 @@ class MainActivity : AppCompatActivity() {
             } else {
                 round2(p.themeRate)
             }
+            // v1.6: 테마 카드 표시·정렬 기준 — 테마 종목 4개의 거래대금 합계(억)
+            p.totalTv = p.stocks.sumOf { it.tvEok }
+        }
+
+        // v1.6: 테마 8개는 거래대금 합계(totalTv) 내림차순으로 최종 배치. 개별이슈는 기존대로 3번째 자리.
+        val individualTheme = picked.firstOrNull { it.isIndividual }
+        val orderedPicked = ArrayList<PickedTheme>(
+            picked.filter { !it.isIndividual }.sortedByDescending { it.totalTv }
+        )
+        if (individualTheme != null) {
+            val insertIdx = if (orderedPicked.size >= 2) 2 else orderedPicked.size
+            orderedPicked.add(insertIdx, individualTheme)
         }
 
         val cal = Calendar.getInstance(kst)
@@ -726,7 +764,7 @@ class MainActivity : AppCompatActivity() {
         val wdIdx = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
 
         val themesJson = JSONArray()
-        for (p in picked) {
+        for (p in orderedPicked) {
             val arr = JSONArray()
             for (s in p.stocks) arr.put(s.toJson())
             themesJson.put(
@@ -739,6 +777,7 @@ class MainActivity : AppCompatActivity() {
                     put("totalCount", p.totalCount)
                     put("themeRate", p.themeRate)
                     put("avgRate", p.avgRate)
+                    put("totalTv", p.totalTv)
                     put("isIndividual", p.isIndividual)
                     put("stocks", arr)
                 }
@@ -914,21 +953,131 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Android 8+는 한 번 만든 채널의 소리를 코드로 바꿀 수 없다 → 소리 ON/OFF 채널 2개를 분리해 둔다.
     private fun createNotificationChannel() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "조건검색 포착 알림",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "자동검색에서 새 종목이 포착되면 알려 줘"
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0, 250, 150, 250)
-            enableLights(true)
-            lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "조건검색 포착 알림",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "자동검색에서 새 종목이 포착되면 소리·진동으로 알려 줘"
+                setSound(soundUri, audioAttrs)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 150, 250)
+                enableLights(true)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(channel)
         }
-        nm.createNotificationChannel(channel)
+        if (nm.getNotificationChannel(CHANNEL_ID_SILENT) == null) {
+            val silent = NotificationChannel(
+                CHANNEL_ID_SILENT,
+                "조건검색 포착 알림 (무음)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "소리 OFF일 때 새 종목이 포착되면 진동으로만 알려 줘"
+                setSound(null, null)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 150, 250)
+                enableLights(true)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(silent)
+        }
+    }
+
+    private fun activeChannelId(): String = if (soundEnabled) CHANNEL_ID else CHANNEL_ID_SILENT
+
+    // ----- v1.6 한국투자증권 앱 바로 열기 -----
+    private fun launchKoreaInvest(code: String, name: String) {
+        val c = code.trim()
+        if (c.isNotEmpty()) {
+            try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("종목코드", c))
+                Toast.makeText(this, "종목코드 $c 복사됨", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+            }
+        }
+        // 신MTS(com.truefriend.neosmartareana) → 구 한투 스마트(com.truefriend.smart) 순서로 시도
+        for (pkg in KOREA_INVEST_PACKAGES) {
+            val launch = packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                startActivity(launch)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        // 둘 다 없으면 플레이스토어 설치 페이지로 안내
+        try {
+            startActivity(
+                Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("market://details?id=com.truefriend.neosmartareana")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            )
+            Toast.makeText(this, "한국투자증권 앱 설치 후 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "한국투자증권 앱이 설치돼 있지 않아", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // "테스트" 버튼: 현재 소리 설정(ON/OFF)에 맞는 채널로 즉시 테스트 알림을 보낸다.
+    // JavaBridge 스레드에서 호출되므로 권한 요청·토스트·알림 발송은 UI 스레드로 넘긴다.
+    private fun sendTestNotification(): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            runOnUiThread {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQ_POST_NOTIFICATIONS
+                )
+                Toast.makeText(this, "알림 권한을 허용한 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+            }
+            return "permission"
+        }
+        val nm = NotificationManagerCompat.from(this)
+        if (!nm.areNotificationsEnabled()) {
+            runOnUiThread {
+                Toast.makeText(this, "알림이 꺼져 있어 — 설정에서 알림을 허용한 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+            }
+            return "disabled"
+        }
+        runOnUiThread {
+            val body = "세력_돌파: 테스트 종목 (+7.5%) — 소리/진동 정상!"
+            val intent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pi = PendingIntent.getActivity(
+                this, 1, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notif = NotificationCompat.Builder(this, activeChannelId())
+                .setSmallIcon(R.drawable.ic_stat_scan)
+                .setContentTitle("조건검색 알림 테스트")
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_EVENT)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build()
+            try {
+                nm.notify(TEST_NOTIF_ID, notif)
+            } catch (_: SecurityException) {
+            }
+        }
+        return "sent"
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -1062,7 +1211,7 @@ class MainActivity : AppCompatActivity() {
             this, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+        val notif = NotificationCompat.Builder(this, activeChannelId())
             .setSmallIcon(R.drawable.ic_stat_scan)
             .setContentTitle(title)
             .setContentText(lines.firstOrNull() ?: "")
@@ -1401,8 +1550,14 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val SCAN_PREFS = "scan_prefs"
         private const val CHANNEL_ID = "condition_alerts"
+        private const val CHANNEL_ID_SILENT = "condition_alerts_silent"
         private const val NOTIF_ID = 1401
         private const val REQ_POST_NOTIFICATIONS = 1402
+        private const val TEST_NOTIF_ID = 1403
+        private val KOREA_INVEST_PACKAGES = listOf(
+            "com.truefriend.neosmartareana",
+            "com.truefriend.smart"
+        )
         private const val AUTO_SCAN_TICK_MS = 15_000L
         private val SCAN_FORMULAS = listOf("세력_돌파", "초강세업글_돌파", "정배열_이격")
         private val SCAN_EXCLUDE_KEYWORDS = listOf(

@@ -588,12 +588,54 @@
   .sheet {
     width: 100%;
     max-width: 440px;
+    max-height: 92vh;
+    overflow-y: auto;
     background: var(--surface);
     border: 1px solid var(--teal-border);
     border-radius: 18px;
     padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
   }
+  /* v1.6 종목 상세 차트 (일봉 · 분봉 · 주봉) */
+  .sheet-chart { margin-bottom: 12px; }
+  .sheet-chart[hidden] { display: none; }
+  .chart-tabs {
+    display: inline-flex;
+    height: 28px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 6px;
+  }
+  .chart-tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 0 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .chart-tab + .chart-tab { border-left: 1px solid var(--line-strong); }
+  .chart-tab.active { background: var(--scan-head); color: var(--scan-text); }
+  .chart-wrap {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #ffffff;
+    overflow: hidden;
+  }
+  .chart-img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 700 / 289;
+    object-fit: contain;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+  .chart-img.loaded { opacity: 1; }
   .sheet-head {
     display: flex;
     align-items: baseline;
@@ -617,7 +659,27 @@
   }
   .kv-k { font-size: 11px; color: var(--muted); }
   .kv-v { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
-  .sheet-actions { display: flex; gap: 8px; }
+  .sheet-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  /* v1.6 한국투자증권 앱 바로 열기 (메인 버튼) */
+  .btn-ki {
+    flex: 1 1 100%;
+    min-height: 46px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--teal-strong);
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .btn-ki:active { opacity: 0.85; }
+  .btn-ki .ki-sub { font-size: 10.5px; font-weight: 700; opacity: 0.9; }
   .btn-close, .btn-link {
     flex: 1;
     min-height: 44px;
@@ -703,6 +765,13 @@
   }
   .btn-scan:active { transform: scale(0.96); opacity: 0.85; }
   .btn-scan.running { opacity: 0.55; pointer-events: none; }
+  .btn-test { min-width: 46px; justify-content: center; }
+  .btn-test.done { background: var(--scan-strong); border-color: var(--scan-strong); color: #fff; opacity: 1; }
+  .btn-sound.on {
+    background: var(--ind-head);
+    border-color: var(--ind-border);
+    color: var(--ind-text);
+  }
   .seg {
     display: inline-flex;
     height: 30px;
@@ -864,6 +933,8 @@
           <button type="button" class="seg-btn" data-scan-min="3" aria-pressed="false">3분</button>
           <button type="button" class="seg-btn active" data-scan-min="5" aria-pressed="true">5분</button>
         </div>
+        <button class="btn-scan-auto btn-sound on" id="soundBtn" type="button" aria-pressed="true" aria-label="알림 소리 켜기/끄기">🔔 소리 ON</button>
+        <button class="btn-scan btn-test" id="testNotifBtn" type="button" aria-label="테스트 알림 보내기">테스트</button>
       </div>
       <div class="as-meta" id="scanMeta">스캔 전</div>
       <div class="scan-progress" id="scanProgress" hidden><div class="scan-progress-fill" id="scanFill"></div></div>
@@ -881,8 +952,17 @@
         <h2 class="sheet-title" id="shName">-</h2>
         <span class="sheet-rate" id="shRate">-</span>
       </div>
+      <div class="sheet-chart" id="shChartBox">
+        <div class="chart-tabs" role="group" aria-label="차트 주기">
+          <button type="button" class="chart-tab" data-chart="day_candle" aria-pressed="false">일봉</button>
+          <button type="button" class="chart-tab" data-chart="day_area" aria-pressed="false">분봉</button>
+          <button type="button" class="chart-tab" data-chart="week" aria-pressed="false">주봉</button>
+        </div>
+        <div class="chart-wrap"><img id="shChartImg" class="chart-img" alt="종목 차트" referrerpolicy="no-referrer"></div>
+      </div>
       <div class="sheet-grid" id="shGrid"></div>
       <div class="sheet-actions">
+        <button class="btn-ki" id="shKoreaInvest" type="button" aria-label="한국투자증권 앱 열기"><span>한국투자증권 열기</span><span class="ki-sub">코드 자동 복사</span></button>
         <button class="btn-close" id="shClose" type="button">닫기</button>
         <a class="btn-link" id="shNaver" href="https://m.stock.naver.com" target="_blank" rel="noopener">네이버 증권</a>
       </div>
@@ -896,6 +976,7 @@
   const LS_AUTO_MS = "leadingboard.autoMs";
   const LS_SCAN_AUTO = "leadingboard.scanAuto";
   const LS_SCAN_MIN = "leadingboard.scanIntervalMin";
+  const LS_SOUND_ON = "leadingboard.soundOn";
   const AUTO_MS_OPTIONS = [5000, 15000, 30000];
   const SCAN_MIN_OPTIONS = [1, 3, 5];
 
@@ -956,6 +1037,8 @@
   let scanIntervalMin = 5;
   let scanAutoTimer = null;
   let nextScanAt = 0;
+  let soundOn = true;
+  let testNotifTimer = null;
 
   const FORMULA_BADGE = {
     "세력_돌파": ["돌파", "b-breakout"],
@@ -1194,7 +1277,10 @@
 
       const desc = document.createElement("div");
       desc.className = "card-desc";
-      desc.textContent = th.desc || `상승 ${th.riseCount ?? "-"} / 하락 ${th.fallCount ?? "-"}`;
+      const descBase = th.desc || `상승 ${th.riseCount ?? "-"} / 하락 ${th.fallCount ?? "-"}`;
+      // v1.6: 테마는 거래대금 합계 순으로 배치 — 카드 설명 앞에 합계를 살짝 표시
+      const tvPrefix = (!th.isIndividual && Number(th.totalTv) > 0) ? `합 ${fmt(th.totalTv)}억 · ` : "";
+      desc.textContent = tvPrefix + descBase;
       card.appendChild(desc);
 
       stocks.forEach((s) => {
@@ -1387,6 +1473,50 @@
     });
   }
 
+  function updateSoundUI() {
+    const btn = document.getElementById("soundBtn");
+    if (!btn) return;
+    btn.classList.toggle("on", soundOn);
+    btn.classList.toggle("off", !soundOn);
+    btn.setAttribute("aria-pressed", soundOn ? "true" : "false");
+    btn.textContent = soundOn ? "🔔 소리 ON" : "🔕 소리 OFF";
+  }
+
+  function bridgeSetSound(on) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setSoundEnabled === "function") {
+      try { window.AndroidBridge.setSoundEnabled(!!on); } catch (_) {}
+    }
+  }
+
+  function setSound(on, save) {
+    soundOn = !!on;
+    updateSoundUI();
+    if (save) {
+      try { localStorage.setItem(LS_SOUND_ON, soundOn ? "1" : "0"); } catch (_) {}
+    }
+    bridgeSetSound(soundOn);
+  }
+
+  function fireTestNotification() {
+    const btn = document.getElementById("testNotifBtn");
+    let res = "fail";
+    if (window.AndroidBridge && typeof window.AndroidBridge.testNotification === "function") {
+      try { res = String(window.AndroidBridge.testNotification() || "sent"); } catch (_) { res = "fail"; }
+    }
+    let label = "발송!";
+    if (res === "permission") label = "권한 허용 후 다시";
+    else if (res === "disabled") label = "알림 꺼짐";
+    else if (res === "fail") label = "앱에서만 돼";
+    btn.textContent = label;
+    btn.classList.add("done");
+    if (testNotifTimer) clearTimeout(testNotifTimer);
+    testNotifTimer = setTimeout(() => {
+      btn.textContent = "테스트";
+      btn.classList.remove("done");
+      testNotifTimer = null;
+    }, 1500);
+  }
+
   function bridgeSetScanAuto(on) {
     if (window.AndroidBridge && typeof window.AndroidBridge.setAutoScan === "function") {
       try { window.AndroidBridge.setAutoScan(!!on); } catch (_) {}
@@ -1424,9 +1554,46 @@
     if (scanAutoOn && !scanRunning) rescheduleAutoFromNow();
   }
 
+  // ----- v1.6 바텀시트 차트 (일봉 · 분봉 · 주봉) -----
+  let sheetChartType = "day_candle";
+  let sheetChartCode = "";
+  let sheetStockName = "";
+
+  function chartUrl(code, type) {
+    const c = encodeURIComponent(code);
+    const t = Date.now();
+    if (type === "day_area") return `https://ssl.pstatic.net/imgfinance/chart/item/area/day/${c}.png?t=${t}`;
+    if (type === "week") return `https://ssl.pstatic.net/imgfinance/chart/item/candle/week/${c}.png?t=${t}`;
+    return `https://ssl.pstatic.net/imgfinance/chart/item/candle/day/${c}.png?t=${t}`;
+  }
+
+  function updateChartTabsUI() {
+    document.querySelectorAll(".chart-tab[data-chart]").forEach((b) => {
+      const on = b.getAttribute("data-chart") === sheetChartType;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function loadSheetChart(type) {
+    if (!sheetChartCode) return;
+    sheetChartType = type;
+    updateChartTabsUI();
+    const img = document.getElementById("shChartImg");
+    const box = document.getElementById("shChartBox");
+    box.hidden = false;
+    img.classList.remove("loaded");
+    img.onload = () => { img.classList.add("loaded"); };
+    img.onerror = () => { box.hidden = true; }; // 로드 실패 시 조용히 숨김 → 아래 '네이버 증권' 버튼으로 바로 열기
+    img.src = chartUrl(sheetChartCode, type);
+  }
+
   function openSheet(s, themeName) {
     const isLimit = Number(s.rate || 0) >= 29.5;
     const cls = Number(s.rate || 0) >= 0 ? "var(--up)" : "var(--down)";
+    sheetChartCode = s.code || "";
+    sheetStockName = s.name || "";
+    loadSheetChart("day_candle"); // 열면 기본은 일봉
     document.getElementById("shName").textContent = `${s.name} · ${themeName}`;
     const rateEl = document.getElementById("shRate");
     rateEl.textContent = (isLimit ? "↑" : "") + fmtPct(s.rate);
@@ -1450,6 +1617,17 @@
 
   document.getElementById("shClose").addEventListener("click", () => {
     document.getElementById("backdrop").classList.remove("open");
+  });
+  document.querySelectorAll(".chart-tab[data-chart]").forEach((b) => {
+    b.addEventListener("click", () => loadSheetChart(b.getAttribute("data-chart")));
+  });
+  document.getElementById("shKoreaInvest").addEventListener("click", () => {
+    if (window.AndroidBridge && typeof window.AndroidBridge.openKoreaInvest === "function") {
+      try { window.AndroidBridge.openKoreaInvest(sheetChartCode, sheetStockName); return; } catch (_) {}
+    }
+    const btn = document.getElementById("shKoreaInvest");
+    btn.querySelector("span").textContent = "한투 앱은 폰 앱에서만 열려";
+    setTimeout(() => { const sp = btn.querySelector("span"); if (sp) sp.textContent = "한국투자증권 열기"; }, 1500);
   });
   document.getElementById("backdrop").addEventListener("click", (e) => {
     if (e.target.id === "backdrop") e.target.classList.remove("open");
@@ -1614,6 +1792,8 @@
   // ----- v1.4 자동검색 이벤트 · 초기화 -----
   document.getElementById("scanBtn").addEventListener("click", startScan);
   document.getElementById("scanAutoBtn").addEventListener("click", () => setScanAuto(!scanAutoOn, true));
+  document.getElementById("soundBtn").addEventListener("click", () => setSound(!soundOn, true));
+  document.getElementById("testNotifBtn").addEventListener("click", fireTestNotification);
   document.querySelectorAll(".seg-btn[data-scan-min]").forEach((b) => {
     b.addEventListener("click", () => setScanInterval(Number(b.getAttribute("data-scan-min")), true));
   });
@@ -1632,6 +1812,13 @@
   updateScanIntervalUI();
   bridgeSetScanAuto(scanAutoOn);
   bridgeSetScanInterval(scanIntervalMin);
+  try {
+    soundOn = localStorage.getItem(LS_SOUND_ON) !== "0";
+  } catch (_) {
+    soundOn = true;
+  }
+  updateSoundUI();
+  bridgeSetSound(soundOn);
   setInterval(() => {
     if (!scanRunning) refreshScanMeta();
   }, 1000);
