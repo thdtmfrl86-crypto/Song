@@ -100,6 +100,13 @@
   - 기존 v2.0 기능(KIS Developers OAuth2·`TTTC8434R` 조회 전용·Keystore AES-256-GCM·주문 API 0개·4탭·뉴스·일정·존차트·VWAP·타점 요약 4칸·차임벨·신호등·일별 기록·조건식 3종)은 그대로 유지.
   - 버전 `versionCode 17` / `versionName "2.0.1"`.
 
+- v2.0.2: **목표가 도달 레인보우 반짝임 · 손절가 이탈 빨간 반짝임**
+  - `보유·관심` 탭에서 **목표가 도달**(`cp >= target && target > 0`)이면 해당 행의 **`목표 ○○,○○○원` 글씨 자체**·`🎯 목표 도달` 뱃지·수익률 텍스트에 `.rainbow-text`(흐르는 무지개 그라데이션 `linear-gradient(90deg, #ff5e7e, #ffbe0b, #3ef2a1, #38bdf8, #a855f7, #ff5e7e)` + `background-clip: text` + 밝기/글로우 펄스, `animation: rainbowShimmer 2s linear infinite, rainbowGlow 1.6s ease-in-out infinite`)가 적용되고, 행 왼쪽 띠·테두리도 무지개색으로 은은하게 순환한다(`targetRowPulse`).
+  - **손절가 이탈**(`cp <= stop && stop > 0`)이면 **`손절 ○○,○○○원` 글씨 자체**·`⚠️ 손절 이탈` 뱃지·수익률 텍스트에 `.red-blink-text`(`#ff3b5c` ↔ `#ff99aa` + 레드 글로우, `animation: redBlink 0.9s ease-in-out infinite`)가 적용되고, 행 왼쪽 띠·테두리도 빨간 펄스(`stopRowPulse`).
+  - 종목 상세 바텀시트의 `목표가`/`손절가` 줄에도 같은 상태면 동일 클래스(`rainbow-text` / `red-blink-text`)와 `🎯 도달` · `⚠️ 이탈` 표시가 붙는다.
+  - 미도달 종목은 기존과 동일(애니메이션·클래스 없음). v2.0.1 기능은 모두 그대로.
+  - 버전 `versionCode 18` / `versionName "2.0.2"`.
+
 ## 로컬 빌드
 
 JDK 17 + Android SDK(compileSdk 34) + Gradle 8.7:

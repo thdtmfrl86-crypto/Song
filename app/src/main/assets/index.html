@@ -1531,8 +1531,48 @@
   }
   .hm-row:active { background: var(--surface-sub); }
   .hm-row.excluded { border-left-color: var(--line-strong); opacity: 0.86; }
-  .hm-row.hit-target { border-left-color: #f59e0b; }
-  .hm-row.hit-stop { border-left-color: #dc2626; }
+  /* v2.0.2 목표가 도달 = 목표가 글씨 레인보우 반짝임 / 손절가 이탈 = 손절가 글씨 빨간 반짝임 */
+  @keyframes rainbowShimmer {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 300% 50%; }
+  }
+  @keyframes rainbowGlow {
+    0%, 100% { filter: drop-shadow(0 0 1px rgba(15, 23, 42, 0.35)); }
+    50% { filter: drop-shadow(0 0 4px rgba(255, 190, 11, 0.85)) drop-shadow(0 0 1px rgba(15, 23, 42, 0.35)); }
+  }
+  @keyframes redBlink {
+    0%, 100% { color: #ff3b5c; text-shadow: 0 0 4px rgba(255, 59, 92, 0.55); }
+    50% { color: #ff99aa; text-shadow: 0 0 9px rgba(255, 59, 92, 0.95), 0 0 2px rgba(255, 153, 170, 0.9); }
+  }
+  @keyframes targetRowPulse {
+    0% { border-left-color: #ff5e7e; box-shadow: 0 0 0 1px rgba(255, 94, 126, 0.30), 0 0 10px rgba(255, 94, 126, 0.22); }
+    20% { border-left-color: #ffbe0b; box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.34), 0 0 10px rgba(245, 158, 11, 0.26); }
+    40% { border-left-color: #3ef2a1; box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.34), 0 0 10px rgba(52, 211, 153, 0.24); }
+    60% { border-left-color: #38bdf8; box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.34), 0 0 10px rgba(56, 189, 248, 0.24); }
+    80% { border-left-color: #a855f7; box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.34), 0 0 10px rgba(168, 85, 247, 0.24); }
+    100% { border-left-color: #ff5e7e; box-shadow: 0 0 0 1px rgba(255, 94, 126, 0.30), 0 0 10px rgba(255, 94, 126, 0.22); }
+  }
+  @keyframes stopRowPulse {
+    0%, 100% { border-left-color: #dc2626; box-shadow: 0 0 0 1px rgba(255, 59, 92, 0.35), 0 0 8px rgba(255, 59, 92, 0.20); }
+    50% { border-left-color: #ff99aa; box-shadow: 0 0 0 1px rgba(255, 59, 92, 0.75), 0 0 14px rgba(255, 59, 92, 0.48); }
+  }
+  .rainbow-text {
+    background-image: linear-gradient(90deg, #ff5e7e, #ffbe0b, #3ef2a1, #38bdf8, #a855f7, #ff5e7e);
+    background-size: 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    font-weight: 800;
+    animation: rainbowShimmer 2s linear infinite, rainbowGlow 1.6s ease-in-out infinite;
+  }
+  .red-blink-text {
+    color: #ff3b5c;
+    font-weight: 800;
+    animation: redBlink 0.9s ease-in-out infinite;
+  }
+  .hm-row.hit-target { border-left-color: #f59e0b; animation: targetRowPulse 2.4s linear infinite; }
+  .hm-row.hit-stop { border-left-color: #dc2626; animation: stopRowPulse 0.9s ease-in-out infinite; }
   .hm-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .hm-name { font-size: var(--name-fs); font-weight: 800; letter-spacing: -0.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hm-code { flex-shrink: 0; font-size: 10px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -4468,8 +4508,12 @@
       <div class="kv"><div class="kv-k">예상 실수령 평가금액</div><div class="kv-v">${fmt(hd.value)}원</div></div>
       <div class="kv" style="grid-column:1/-1"><div class="kv-k">세금·수수료 포함</div><div class="kv-v" style="font-size:12px">세후 기준 · 예상 제비용 -${fmt(hd.feeAmt)}원</div></div>`;
       }
-      if (hd.target > 0) gridHtml += `<div class="kv"><div class="kv-k">목표가</div><div class="kv-v">${fmt(hd.target)}원</div></div>`;
-      if (hd.stop > 0) gridHtml += `<div class="kv"><div class="kv-k">손절가</div><div class="kv-v">${fmt(hd.stop)}원</div></div>`;
+      // v2.0.2 바텀시트에도 목표가 도달=레인보우 / 손절가 이탈=빨간 반짝임
+      const hcp = Number(s.cp) > 0 ? Number(s.cp) : 0;
+      const shTargetHit = hcp > 0 && hd.target > 0 && hcp >= Number(hd.target);
+      const shStopHit = hcp > 0 && hd.stop > 0 && hcp <= Number(hd.stop);
+      if (hd.target > 0) gridHtml += `<div class="kv"><div class="kv-k">목표가${shTargetHit ? ' 🎯 도달' : ''}</div><div class="kv-v${shTargetHit ? ' rainbow-text' : ''}">${fmt(hd.target)}원</div></div>`;
+      if (hd.stop > 0) gridHtml += `<div class="kv"><div class="kv-k">손절가${shStopHit ? ' ⚠️ 이탈' : ''}</div><div class="kv-v${shStopHit ? ' red-blink-text' : ''}">${fmt(hd.stop)}원</div></div>`;
     }
     if (s.signal || s.sig) {
       const sig = s.signal || s.sig;
@@ -4775,7 +4819,7 @@
     cd.className = "hm-code";
     cd.textContent = h.code;
     const badge = document.createElement("span");
-    badge.className = "hm-badge " + st.cls;
+    badge.className = "hm-badge " + st.cls + (st.key === "target" ? " rainbow-text" : (st.key === "stop" ? " red-blink-text" : ""));
     badge.textContent = st.text;
     top.append(nm, cd, badge);
     if (m.feeOn) {
@@ -4835,6 +4879,8 @@
       plEl.textContent = "평가손익 -";
       plEl.className = "hm-pl";
     }
+    if (m.cp > 0 && st.key === "target") plEl.classList.add("rainbow-text");
+    else if (m.cp > 0 && st.key === "stop") plEl.classList.add("red-blink-text");
     sub.append(qtyEl, plEl);
     if (m.feeOn && m.cp > 0) {
       const fEl = document.createElement("span");
@@ -4845,11 +4891,13 @@
     if (h.target > 0) {
       const tEl = document.createElement("span");
       tEl.textContent = `목표 ${fmt(h.target)}원`;
+      if (st.key === "target") tEl.className = "rainbow-text";
       sub.appendChild(tEl);
     }
     if (h.stop > 0) {
       const sEl = document.createElement("span");
       sEl.textContent = `손절 ${fmt(h.stop)}원`;
+      if (st.key === "stop") sEl.className = "red-blink-text";
       sub.appendChild(sEl);
     }
     row.appendChild(sub);
