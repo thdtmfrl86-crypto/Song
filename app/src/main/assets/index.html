@@ -706,6 +706,7 @@
     margin-bottom: 4px;
   }
   .chart-tools[hidden] { display: none; }
+  .chart-tool-btns { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
   .zone-chip {
     flex: 0 0 auto;
     height: 24px;
@@ -720,6 +721,25 @@
     cursor: pointer;
   }
   .zone-chip.off { border-color: var(--line-strong); background: var(--surface-sub); color: var(--muted); }
+  /* v2.0.4 존 ON/OFF 옆 '증권앱 이동' 칩 (하단 한국투자증권 열기와 같은 동작) */
+  .broker-chip {
+    flex: 0 0 auto;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(13, 148, 136, 0.7);
+    background: rgba(20, 184, 166, 0.14);
+    color: #0f766e;
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .broker-chip:active { opacity: 0.7; }
+  @media (prefers-color-scheme: dark) {
+    .broker-chip { border-color: rgba(45, 212, 191, 0.7); background: rgba(45, 212, 191, 0.16); color: #5eead4; }
+  }
   .ma-legend {
     display: inline-flex;
     align-items: center;
@@ -2180,7 +2200,10 @@
           <button type="button" class="chart-tab mode-tab" data-mode="naver" aria-pressed="false">네이버원본</button>
         </div>
         <div class="chart-tools" id="shZoneTools">
-          <button type="button" class="zone-chip on" id="shZoneToggle" aria-pressed="true">존 ON</button>
+          <div class="chart-tool-btns" id="shZoneToolBtns">
+            <button type="button" class="zone-chip on" id="shZoneToggle" aria-pressed="true">존 ON</button>
+            <button type="button" class="broker-chip" id="shBrokerTop" aria-label="증권앱 이동 — 한국투자증권 앱 열기">증권앱 이동</button>
+          </div>
           <span class="ma-legend">
             <i class="ma-dot" style="background:#facc15"></i>5
             <i class="ma-dot" style="background:#38bdf8"></i>10
@@ -4633,14 +4656,23 @@
     shZoneCanvasEl.addEventListener("pointerup", stopZoneDrag);
     shZoneCanvasEl.addEventListener("pointercancel", stopZoneDrag);
   }
-  document.getElementById("shKoreaInvest").addEventListener("click", () => {
+  // v2.0.4: 하단 '한국투자증권 열기'와 차트 상단 '증권앱 이동'이 같은 이 함수를 쓴다
+  function launchKoreaInvest(btn, failMsg) {
     if (window.AndroidBridge && typeof window.AndroidBridge.openKoreaInvest === "function") {
-      try { window.AndroidBridge.openKoreaInvest(sheetChartCode, sheetStockName); return; } catch (_) {}
+      try { window.AndroidBridge.openKoreaInvest(sheetChartCode, sheetStockName); return true; } catch (_) {}
     }
-    const btn = document.getElementById("shKoreaInvest");
-    btn.querySelector("span").textContent = "한투 앱은 폰 앱에서만 열려";
-    setTimeout(() => { const sp = btn.querySelector("span"); if (sp) sp.textContent = "한국투자증권 열기"; }, 1500);
-  });
+    if (btn) {
+      const label = (btn.querySelector && btn.querySelector("span")) || btn;
+      const prev = label.textContent;
+      label.textContent = failMsg || "폰 앱에서만 열려";
+      setTimeout(() => { label.textContent = prev; }, 1500);
+    }
+    return false;
+  }
+  const shKoreaInvestEl = document.getElementById("shKoreaInvest");
+  if (shKoreaInvestEl) shKoreaInvestEl.addEventListener("click", () => launchKoreaInvest(shKoreaInvestEl, "한투 앱은 폰 앱에서만 열려"));
+  const shBrokerTopEl = document.getElementById("shBrokerTop");
+  if (shBrokerTopEl) shBrokerTopEl.addEventListener("click", () => launchKoreaInvest(shBrokerTopEl));
   document.getElementById("backdrop").addEventListener("click", (e) => {
     if (e.target.id === "backdrop") e.target.classList.remove("open");
   });
