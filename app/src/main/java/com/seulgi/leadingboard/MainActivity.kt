@@ -32,6 +32,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -124,6 +125,9 @@ class MainActivity : AppCompatActivity() {
 
     private var testPlayer: MediaPlayer? = null
     private var fallbackRingtone: Ringtone? = null
+
+    // v2.0.7 뒤로 가기: WebView가 오버레이/탭을 먼저 처리하고, '주도주' 루트에서만 2초 내 두 번 누르면 종료
+    private var lastBackPressMs = 0L
 
     // 앱이 백그라운드(화면 꺼짐·다른 앱)일 땐 JS 타이머가 멈출 수 있어
     // 15초마다 자동검색 ON · 장중 여부 · 경과 시간을 확인해 필요하면 자동 스캔한다.
@@ -238,6 +242,8 @@ class MainActivity : AppCompatActivity() {
             val t = when (tf.trim().lowercase(Locale.ROOT)) {
                 "week", "w" -> "week"
                 "min", "minute", "m" -> "min"
+                // v2.0.7 분봉 3·5·10분: 당일 전체 1분봉(minfull)을 내려 JS가 벽시계 버킷으로 묶는다
+                "minfull", "min3", "min5", "min10" -> "minfull"
                 else -> "day"
             }
             if (c.isEmpty() || !c.matches(Regex("^[0-9A-Za-z]{6}$"))) {
@@ -248,7 +254,7 @@ class MainActivity : AppCompatActivity() {
             }
             val key = "$c|$t"
             val now = System.currentTimeMillis()
-            val ttl = if (t == "min") CANDLE_MIN_CACHE_MS else CANDLE_DAY_CACHE_MS
+            val ttl = if (t == "min" || t == "minfull") CANDLE_MIN_CACHE_MS else CANDLE_DAY_CACHE_MS
             val cached = candleCache[key]
             if (!force && cached != null && now - cached.ts < ttl) {
                 postCandles(cached.json)
@@ -258,7 +264,7 @@ class MainActivity : AppCompatActivity() {
             if (!candleInFlight.add(key)) return
             executor.execute {
                 try {
-                    val bars = if (t == "min") loadMinuteCandles(c) else loadFchartCandles(c, t)
+                    val bars = if (t == "min") loadMinuteCandles(c, false) else if (t == "minfull") loadMinuteCandles(c, true) else loadFchartCandles(c, t)
                     val obj = JSONObject().apply {
                         put("code", c)
                         put("tf", t)
@@ -266,6 +272,11 @@ class MainActivity : AppCompatActivity() {
                         put("bars", bars)
                         // v1.8.2: 분봉은 당일 누적 VWAP(마지막 봉 기준)를 응답 루트에도 함께 내려준다
                         if (t == "min" && bars.length() > 0) {
+                            val lastBar = bars.optJSONObject(bars.length() - 1)
+                            if (lastBar != null && lastBar.has("vw")) put("vwap", lastBar.optDouble("vw", 0.0))
+                        }
+                        // v2.0.7: minfull(당일 전체 1분봉)도 같은 당일 누적 VWAP 루트 값을 내려준다
+                        if (t == "minfull" && bars.length() > 0) {
                             val lastBar = bars.optJSONObject(bars.length() - 1)
                             if (lastBar != null && lastBar.has("vw")) put("vwap", lastBar.optDouble("vw", 0.0))
                         }
@@ -756,6 +767,47 @@ class MainActivity : AppCompatActivity() {
         }
         webView.loadUrl("file:///android_asset/index.html")
         mainHandler.postDelayed(autoScanLoop, AUTO_SCAN_TICK_MS)
+
+        // v2.0.7: 뒤로 가기 버튼·제스처를 바로 앱 종료 대신 WebView로 넘긴다.
+        //   JS window.handleBackPress() → "handled"(오버레이 닫음 · 다른 탭이면 '주도주' 탭 이동) | "root"(두 번 누르면 종료)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                dispatchBackToWeb()
+            }
+        })
+    }
+
+    // v2.0.7 뒤로 가기: JS window.handleBackPress() 결과가 "handled"면 앱을 유지하고, "root"면 2초 내 두 번 누를 때만 종료한다.
+    private fun dispatchBackToWeb() {
+        if (!pageLoaded || !::webView.isInitialized) {
+            handleRootBack()
+            return
+        }
+        try {
+            webView.evaluateJavascript(
+                "(function(){ try { return (window.handleBackPress && window.handleBackPress()) || 'root'; } catch (e) { return 'root'; } })()"
+            ) { raw ->
+                val res = (raw ?: "").trim().trim('"')
+                if (res == "handled") {
+                    lastBackPressMs = 0L
+                } else {
+                    handleRootBack()
+                }
+            }
+        } catch (_: Exception) {
+            handleRootBack()
+        }
+    }
+
+    private fun handleRootBack() {
+        val now = System.currentTimeMillis()
+        if (lastBackPressMs > 0L && now - lastBackPressMs <= DOUBLE_BACK_EXIT_MS) {
+            lastBackPressMs = 0L
+            finish()
+        } else {
+            lastBackPressMs = now
+            Toast.makeText(this, "뒤로 가기를 한 번 더 누르면 종료됩니다", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onResume() {
@@ -870,18 +922,19 @@ class MainActivity : AppCompatActivity() {
         return false
     }
 
-    // 오늘의 개별이슈: 코스피·코스닥 상승률 상위 25종목에서 테마 밖 단독 급등 종목 4개 선정
+    // 오늘의 개별이슈: 코스피·코스닥 상승률 상위 100종목씩(200종목)에서 테마 밖 단독 급등 종목 4개 선정 (v2.0.7)
+    //   거래대금 100억↑ 우선(4개 미만일 때만 50억↑ 폴백) · 거래대금 가중 정렬
     private fun fetchIndividualStocks(usedCodes: Set<String>): List<Stock> {
         val fKospi = executor.submit(Callable {
             try {
-                fetchJson("https://m.stock.naver.com/api/stocks/up/KOSPI?page=1&pageSize=25", 6000)
+                fetchJson("https://m.stock.naver.com/api/stocks/up/KOSPI?page=1&pageSize=100", 6000)
             } catch (_: Exception) {
                 null
             }
         })
         val fKosdaq = executor.submit(Callable {
             try {
-                fetchJson("https://m.stock.naver.com/api/stocks/up/KOSDAQ?page=1&pageSize=25", 6000)
+                fetchJson("https://m.stock.naver.com/api/stocks/up/KOSDAQ?page=1&pageSize=100", 6000)
             } catch (_: Exception) {
                 null
             }
@@ -920,19 +973,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // v2.0.7: 거래대금 가중치를 크게 올려 고거래대금 대장주가 얇은 급등주에 밀리지 않게 한다
         fun rank(minTv: Long): List<Stock> =
             cands.filter { it.tvEok >= minTv }
                 .sortedWith(
-                    compareByDescending<Stock> { it.rate * 0.55 + min(it.tvEok, 4000L) / 140.0 }
+                    compareByDescending<Stock> { min(it.tvEok, 10000L) / 60.0 + it.rate * 1.2 }
                         .thenByDescending { it.tvEok }
+                        .thenByDescending { it.rate }
                 )
                 .take(4)
 
-        var top = rank(50)
-        if (top.size < 4) top = rank(10)
+        // v2.0.7: 100억↑ 우선, 4종목이 안 되면 50억↑로 완화
+        var top = rank(100)
+        if (top.size < 4) top = rank(50)
         return top
     }
-
     private fun fetchJson(url: String, timeoutMs: Int): JSONObject {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
@@ -1069,7 +1124,8 @@ class MainActivity : AppCompatActivity() {
         val no = optStr(group, "no")
         if (no.isEmpty()) return null
         return try {
-            val d = fetchJson("https://m.stock.naver.com/api/stocks/theme/$no?page=1&pageSize=12", 5000)
+            // v2.0.7: 테마 종목을 40개까지 받아 거래대금 큰 종목이 12위 밖에 있어도 놓치지 않는다
+            val d = fetchJson("https://m.stock.naver.com/api/stocks/theme/$no?page=1&pageSize=40", 4000)
             val stocksArr = d.optJSONArray("stocks") ?: JSONArray()
             var desc = optStr(d, "themeDescription").trim()
             if (desc.length > 46) desc = desc.substring(0, 45).trimEnd() + "…"
@@ -1111,7 +1167,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildSnapshot(): JSONObject {
-        // 1. Indices + top 50 rising themes in parallel
+        // 1. Indices + top 100 rising themes in parallel (v2.0.7: pageSize 50 → 100)
         val fKospi = executor.submit(Callable { fetchIndexBasic("KOSPI") })
         val fKosdaq = executor.submit(Callable { fetchIndexBasic("KOSDAQ") })
         val fKospiTrend = executor.submit(Callable { fetchIndexTrend("KOSPI") })
@@ -1119,7 +1175,7 @@ class MainActivity : AppCompatActivity() {
         val fFx = executor.submit(Callable { fetchFx() })
         val fThemes = executor.submit(
             Callable {
-                fetchJson("https://m.stock.naver.com/api/stocks/theme?page=1&pageSize=50", 6000)
+                fetchJson("https://m.stock.naver.com/api/stocks/theme?page=1&pageSize=100", 6000)
             }
         )
 
@@ -1136,39 +1192,51 @@ class MainActivity : AppCompatActivity() {
             val g = groupsArr.optJSONObject(i) ?: continue
             if (isExcludedTheme(optStr(g, "name"))) continue
             groups.add(g)
-            if (groups.size >= 36) break
+            if (groups.size >= 60) break
         }
 
-        // 2. Fetch details of top 36 candidate themes in parallel
+        // 2. Fetch details of up to 60 candidate themes in parallel (v2.0.7: 36 → 60, 전체 10초 안에 수집)
         val detailFutures = groups.map { g ->
             executor.submit(Callable { fetchThemeDetail(g) })
         }
         val details = ArrayList<ThemeDetail>()
+        val detailDeadline = System.currentTimeMillis() + 10000L
         for (f in detailFutures) {
+            val remain = detailDeadline - System.currentTimeMillis()
+            if (remain <= 0L) {
+                f.cancel(true)
+                continue
+            }
             try {
-                val res = f.get(12, TimeUnit.SECONDS)
+                val res = f.get(min(remain, 4000L), TimeUnit.MILLISECONDS)
                 if (res != null) details.add(res)
             } catch (_: Exception) {
+                f.cancel(true)
             }
         }
 
         // Pre-score themes: favor real liquid leaders + strong change rate
+        //   v2.0.7: 100억↑ & 상승 우선 → 50억↑ & 상승 → 30억↑(2종목 미만일 때만) → 전체
+        //   정렬도 거래대금 가중을 크게 올려 1,000억+ 대장주가 +12% / 20억 얇은 종목에 묻히지 않게 한다
         for (th in details) {
             val valid = th.validStocks
-            var strong = valid.filter { it.tvEok >= 30 && it.rate > 0 }
-            if (strong.size < 2) strong = valid.filter { it.tvEok >= 10 }
+            var strong = valid.filter { it.tvEok >= 100 && it.rate > 0 }
+            if (strong.size < 2) strong = valid.filter { it.tvEok >= 50 && it.rate > 0 }
+            if (strong.size < 2) strong = valid.filter { it.tvEok >= 30 }
             if (strong.size < 2) strong = valid
             val sorted = strong.sortedWith(
-                compareByDescending<Stock> { if (it.rate >= 5.0) 1 else 0 }
-                    .thenByDescending { it.rate * 0.6 + min(it.tvEok, 3000L) / 150.0 }
+                compareByDescending<Stock> { min(it.tvEok, 6000L) + it.rate * 40.0 }
+                    .thenByDescending { it.tvEok }
+                    .thenByDescending { it.rate }
             )
             val top4 = sorted.take(4)
             th.top4 = top4
             th.totalTv = top4.sumOf { it.tvEok }
             th.maxTv = top4.maxOfOrNull { it.tvEok } ?: 0L
-            th.score = th.changeRate * 1.4 +
-                min(th.maxTv, 3500L) / 350.0 +
-                min(th.totalTv, 8000L) / 1600.0
+            // v2.0.7: maxTv · totalTv 가중치를 대폭 키워 자금이 몰리는 섹터가 상위 8개를 차지하도록
+            th.score = min(th.maxTv, 10000L) / 200.0 +
+                min(th.totalTv, 30000L) / 500.0 +
+                min(th.changeRate, 15.0) * 1.0
         }
         details.sortByDescending { it.score }
 
@@ -1182,7 +1250,8 @@ class MainActivity : AppCompatActivity() {
             val baseName = cleanThemeName(th.name)
             val top4 = th.top4
             if (top4.size < 2) continue
-            if (th.maxTv < 300 || th.totalTv < 600) continue
+            // v2.0.7: 단일 대장주 500억↑ · 테마 합계 1,000억↑ 이상만 통과
+            if (th.maxTv < 500 || th.totalTv < 1000) continue
             val topCodes = top4.map { it.code }.toSet()
             if (topCodes.intersect(usedCodes).size >= 2) continue
             val shortKey = baseName.take(3)
@@ -1207,33 +1276,39 @@ class MainActivity : AppCompatActivity() {
             usedKeywords.add(shortKey)
         }
 
-        // Fallback if strict filter returned fewer than 8
+        // Fallback if strict filter returned fewer than 8 (v2.0.7: 완화 기준 300/600 먼저, 그래도 부족하면 제한 없이)
         if (picked.size < 8) {
-            val existingNos = picked.map { it.no }.toSet()
-            for (th in details) {
-                if (picked.size >= 8) break
-                if (th.no in existingNos) continue
-                val top4 = th.top4
-                if (top4.isEmpty()) continue
-                val topCodes = top4.map { it.code }.toSet()
-                if (topCodes.intersect(usedCodes).size >= 3) continue
-                val desc = th.desc.ifEmpty {
-                    "상승 ${th.riseCount} / 하락 ${th.fallCount}"
-                }
-                picked.add(
-                    PickedTheme(
-                        no = th.no,
-                        name = th.name,
-                        desc = desc,
-                        riseCount = th.riseCount,
-                        fallCount = th.fallCount,
-                        totalCount = th.totalCount,
-                        themeRate = th.changeRate,
-                        stocks = top4
+            val existingNos = picked.map { it.no }.toMutableSet()
+            fun fallbackAdd(requireRelaxed: Boolean) {
+                for (th in details) {
+                    if (picked.size >= 8) break
+                    if (th.no in existingNos) continue
+                    val top4 = th.top4
+                    if (top4.isEmpty()) continue
+                    if (requireRelaxed && (th.maxTv < 300 || th.totalTv < 600)) continue
+                    val topCodes = top4.map { it.code }.toSet()
+                    if (topCodes.intersect(usedCodes).size >= 3) continue
+                    val desc = th.desc.ifEmpty {
+                        "상승 ${th.riseCount} / 하락 ${th.fallCount}"
+                    }
+                    picked.add(
+                        PickedTheme(
+                            no = th.no,
+                            name = th.name,
+                            desc = desc,
+                            riseCount = th.riseCount,
+                            fallCount = th.fallCount,
+                            totalCount = th.totalCount,
+                            themeRate = th.changeRate,
+                            stocks = top4
+                        )
                     )
-                )
-                usedCodes.addAll(topCodes)
+                    usedCodes.addAll(topCodes)
+                    existingNos.add(th.no)
+                }
             }
+            fallbackAdd(true)
+            if (picked.size < 8) fallbackAdd(false)
         }
 
         // 3-1. 개별이슈: 테마 밖 단독 급등 종목 (테마 8개 종목은 usedCodes로 중복 제외)
@@ -2303,7 +2378,7 @@ class MainActivity : AppCompatActivity() {
     //   ※ 이 API 의 accumulatedTradingVolume 은 '그 분 1분간 거래량' 이다(당일 합 == 일봉 거래량, 09:00 837,506 → 09:01 240,742 로 감소).
     //     그래서 기본은 dv = vol_i 그대로. 같은 날짜 안에서 한 번도 줄지 않는(단조 증가) 응답일 때만 누적 거래량으로 보고
     //     dv = max(0, vol_i - vol_{i-1}) 차분을 쓰며 날짜가 바뀌면 초기화한다.
-    private fun loadMinuteCandles(code: String): JSONArray {
+    private fun loadMinuteCandles(code: String, fullDay: Boolean = false): JSONArray {
         val arr = fetchJsonArray("https://api.stock.naver.com/chart/domestic/item/$code/minute", 8000)
         val n = arr.length()
         val all = JSONArray()
@@ -2369,9 +2444,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 최신 120봉만 반환 (각 봉 vw = 그 시각까지의 당일 누적 VWAP)
+        // v2.0.7: fullDay=true(minfull)면 당일 전체 1분봉을 그대로 반환해 JS가 3·5·10분 버킷으로 집계한다
         val from = max(0, m - CANDLE_MIN_BARS)
+        val startIdx = if (fullDay) 0 else from
         val bars = JSONArray()
-        for (k in from until m) bars.put(all.getJSONObject(k))
+        for (k in startIdx until m) bars.put(all.getJSONObject(k))
         return bars
     }
 
@@ -3459,6 +3536,7 @@ class MainActivity : AppCompatActivity() {
             "com.truefriend.smart"
         )
         private const val AUTO_SCAN_TICK_MS = 5_000L
+        private const val DOUBLE_BACK_EXIT_MS = 2000L // v2.0.7 루트에서 두 번 누르면 종료하는 시간 창
         private val SCAN_INTERVAL_SECS = listOf(10, 30, 60, 180, 300)
         private const val RISK_CACHE_MS = 15L * 60 * 1000
         private const val INVESTOR_CACHE_MS = 5L * 60 * 1000

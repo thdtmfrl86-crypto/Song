@@ -698,6 +698,29 @@
   }
   .chart-modes .mode-tab + .mode-tab { border-left: 1px solid var(--line-strong); }
   .chart-modes .mode-tab.active { background: var(--scan-strong); border-color: var(--scan-strong); color: #ffffff; }
+  /* v2.0.7 분봉 세부 주기 (1분 · 3분 · 5분 · 10분) — 분봉 탭일 때만 보이는 한 줄 pill 선택기 */
+  .min-subtabs { display: flex; gap: 4px; margin: 0 0 6px; }
+  .min-subtabs[hidden] { display: none; }
+  .min-subtabs .min-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 24px;
+    padding: 0 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--surface-sub);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .min-subtabs .min-tab.active {
+    background: var(--scan-strong);
+    border-color: var(--scan-strong);
+    color: #ffffff;
+  }
   .chart-tools {
     display: flex;
     align-items: center;
@@ -2222,8 +2245,9 @@
     <nav class="tabs" role="tablist" aria-label="화면 전환">
       <button type="button" class="tab-btn active" id="tabBtnLeading" data-tab="leading" role="tab" aria-selected="true">주도주</button>
       <button type="button" class="tab-btn" id="tabBtnScan" data-tab="scan" role="tab" aria-selected="false">조건검색 <span class="tab-count zero" id="scanTabCount">0</span></button>
-      <button type="button" class="tab-btn" id="tabBtnHoldings" data-tab="holdings" role="tab" aria-selected="false">보유·관심</button>
+      <!-- v2.0.7: 뉴스·일정을 3번째, 보유·관심을 4번째로 순서만 교체 (id·data-tab·색·동작 유지) -->
       <button type="button" class="tab-btn" id="tabBtnNews" data-tab="news" role="tab" aria-selected="false">뉴스·일정</button>
+      <button type="button" class="tab-btn" id="tabBtnHoldings" data-tab="holdings" role="tab" aria-selected="false">보유·관심</button>
     </nav>
 
     <button type="button" class="new-strip" id="newStrip" hidden aria-label="방금 뜬 포착 — 조건검색 탭으로 이동">
@@ -2249,6 +2273,13 @@
           <button type="button" class="chart-tab mode-tab" data-mode="zone_week" aria-pressed="false">주봉</button>
           <button type="button" class="chart-tab mode-tab" data-mode="zone_min" aria-pressed="false">분봉</button>
           <button type="button" class="chart-tab mode-tab" data-mode="naver" aria-pressed="false">네이버원본</button>
+        </div>
+        <!-- v2.0.7 분봉 세부 주기 선택기: 분봉 탭(zone_min)일 때만 표시 · 기본 1분 -->
+        <div class="min-subtabs" id="shMinTabs" role="group" aria-label="분봉 주기" hidden>
+          <button type="button" class="min-tab active" data-min="1" aria-pressed="true">1분</button>
+          <button type="button" class="min-tab" data-min="3" aria-pressed="false">3분</button>
+          <button type="button" class="min-tab" data-min="5" aria-pressed="false">5분</button>
+          <button type="button" class="min-tab" data-min="10" aria-pressed="false">10분</button>
         </div>
         <div class="chart-tools" id="shZoneTools">
           <div class="chart-tool-btns" id="shZoneToolBtns">
@@ -2981,9 +3012,8 @@
     grid.innerHTML = "";
     let count = 0;
 
-    // v1.7 조건검색 탭: 일별 포착 기록 + 조건검색 카드 3장
+    // v2.0.7 조건검색 탭: 실시간 조건검색 카드 3장을 위에, 일별 포착 기록(지나간 기록)은 아래에
     if (activeTab === "scan") {
-      renderRecordsPanel(grid);
       SCAN_SECTIONS.forEach((def) => {
         const card = buildScanCard(def, q);
         if (card) { grid.appendChild(card); count++; }
@@ -2994,6 +3024,7 @@
         empty.textContent = `‘${document.getElementById("searchInput").value.trim()}’ 검색 결과가 없어`;
         grid.appendChild(empty);
       }
+      renderRecordsPanel(grid); // v2.0.7: 지나간 포착 기록 패널은 실시간 카드 아래로
       updateTabBadge();
       updateNewStrip();
       refreshScanMeta();
@@ -3385,11 +3416,95 @@
   const LS_ZONE_ON = "leadingboard.zoneOn";
   const CHART_MODES = ["zone_day", "zone_week", "zone_min", "naver"];
   const CHART_TF = { zone_day: "day", zone_week: "week", zone_min: "min" };
+  // v2.0.7 분봉 세부 주기(1·3·5·10분): 기본 1분, 마지막 선택은 localStorage에 기억한다.
+  //   1분은 기존 최신 120봉(min)을 그대로 쓰고, 3·5·10분은 당일 전체 1분봉(minfull)을 JS에서 벽시계 버킷으로 묶는다.
+  let sheetMinInterval = 1;
+  const MIN_INTERVALS = [1, 3, 5, 10];
+  const LS_MIN_INTERVAL = "leadingboard.minInterval";
   const ZONE_MA_PERIODS = [5, 10, 20, 60, 120];
   const ZONE_MA_COLORS = { 5: "#facc15", 10: "#38bdf8", 20: "#f472b6", 60: "#22c55e", 120: "#94a3b8" };
   const ZONE_DISPLAY_BARS = { day: 80, week: 80, min: 120 };
   const ZONE_CANDLE_UP = "#ef4444";
   const ZONE_CANDLE_DOWN = "#3b82f6";
+
+  // v2.0.7 분봉 세부 주기 도우미
+  function normMinInterval(v) {
+    const n = Number(v);
+    return MIN_INTERVALS.indexOf(n) >= 0 ? n : 1;
+  }
+  // 분봉 차트가 요청할 Kotlin tf: 1분 = 최신 120봉(min), 3·5·10분 = 당일 전체 1분봉(minfull) → JS 버킷 집계
+  function sheetMinTf() { return sheetMinInterval > 1 ? "minfull" : "min"; }
+  // 현재 차트 모드가 요청할 Kotlin tf (일봉 day / 주봉 week / 분봉 min·minfull)
+  function chartFetchTf() {
+    if (sheetChartMode === "zone_min") return sheetMinTf();
+    return CHART_TF[sheetChartMode] || "day";
+  }
+  function isMinDataTf(tf) { return tf === "min" || tf === "minfull"; }
+  // 확대/이동 창 key에 쓰는 주기 구분: 1분은 기존처럼 "min", 3·5·10분은 "min3"/"min5"/"min10"
+  function sheetViewTf(tf) {
+    const kind = tf || (CHART_TF[sheetChartMode] || "day");
+    if (kind === "min") return sheetMinInterval > 1 ? ("min" + sheetMinInterval) : "min";
+    return kind;
+  }
+  function pad2digit(v) { return v < 10 ? "0" + v : String(v); }
+  // v2.0.7: 1분봉 → N분봉(3·5·10) 벽시계 버킷 집계.
+  //   버킷 시작 = floor(분 / N) * N — 09:00(540분)이 3·5·10 모두의 경계라 한국 장 경계에 맞는다(09:03·09:06, 09:05, 09:10 …).
+  //   open = 첫 봉 시가, high = 버킷 최고, low = 버킷 최저, close = 마지막 봉 종가, volume = 버킷 합(1분 거래량 합)
+  //   vw = 버킷에 든 마지막 1분봉의 누적 VWAP(그 시각까지의 당일 VWAP) → 1분 차트와 같은 시각의 VWAP과 항상 같다.
+  //   (원천 1분봉에 vw가 없으면 1분봉 typical·volume으로 누적 VWAP을 직접 계산해 같은 규칙을 지킨다)
+  //   마지막(또는 첫) 버킷이 N개보다 짧아도 있는 봉만으로 묶는 부분 버킷을 그대로 만든다.
+  function bucketMinuteBars(bars, n) {
+    const N = Number(n) || 1;
+    const arr = Array.isArray(bars) ? bars : [];
+    if (N <= 1) return arr.slice();
+    let anyVw = false;
+    for (let i = 0; i < arr.length; i++) {
+      const b = arr[i];
+      const x = (b && b.vw != null && b.vw !== "") ? Number(b.vw) : NaN;
+      if (isFinite(x) && x > 0) { anyVw = true; break; }
+    }
+    const out = [];
+    let cur = null, curKey = "";
+    let cumPV = 0, cumV = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const b = arr[i];
+      if (!b) continue;
+      const d = String(b.d == null ? "" : b.d).trim();
+      if (d.length < 12) continue;
+      const hh = Number(d.slice(8, 10)), mm = Number(d.slice(10, 12));
+      if (!isFinite(hh) || !isFinite(mm)) continue;
+      const mod = Math.floor((hh * 60 + mm) / N) * N;
+      const key = d.slice(0, 8) + pad2digit(Math.floor(mod / 60)) + pad2digit(mod % 60);
+      const o = Number(b.o), h = Number(b.h), l = Number(b.l), c = Number(b.c);
+      if (!isFinite(o) || !isFinite(h) || !isFinite(l) || !isFinite(c)) continue;
+      if (c <= 0 || h <= 0 || l <= 0 || h < l) continue;
+      const vRaw = Number(b.v);
+      const vol = isFinite(vRaw) && vRaw > 0 ? vRaw : 0;
+      const vwRaw = (b.vw == null || b.vw === "") ? NaN : Number(b.vw);
+      const vwBar = isFinite(vwRaw) && vwRaw > 0 ? vwRaw : null;
+      if (!anyVw) {
+        const tp = (h + l + c) / 3;
+        cumPV += tp * vol;
+        cumV += vol;
+      }
+      if (!cur || key !== curKey) {
+        cur = { d: key, o: o, h: h, l: l, c: c, v: vol, vw: anyVw ? vwBar : (cumV > 0 ? cumPV / cumV : c) };
+        out.push(cur);
+        curKey = key;
+      } else {
+        if (h > cur.h) cur.h = h;
+        if (l < cur.l) cur.l = l;
+        cur.c = c;
+        cur.v += vol;
+        if (anyVw) {
+          if (vwBar != null) cur.vw = vwBar;
+        } else {
+          cur.vw = cumV > 0 ? cumPV / cumV : c;
+        }
+      }
+    }
+    return out;
+  }
 
   function chartUrl(code, type) {
     const c = encodeURIComponent(code);
@@ -3853,7 +3968,8 @@
     const box = document.getElementById("shTargetSummary");
     if (!box) return;
     if (!model || !model.ok || sheetChartMode === "naver") { box.hidden = true; return; }
-    const tfLabel = TARGET_TF_LABEL[model.tf] || "일봉";
+    const tfLabelBase = TARGET_TF_LABEL[model.tf] || "일봉";
+    const tfLabel = (model.tf === "min" && model.minInterval > 1) ? ("분봉 " + model.minInterval + "분") : tfLabelBase; // v2.0.7 분봉 세부 주기
     const lastC = model.last ? Number(model.last.c) : 0;
     const price = (sheetStockCp > 0) ? sheetStockCp : (lastC > 0 ? lastC : 0);
     const titleEl = document.getElementById("shTsTitle");
@@ -3913,7 +4029,7 @@
   function ensureSheetView(model) {
     const tf = (model && model.tf) ? model.tf : (CHART_TF[sheetChartMode] || "day");
     const total = (model && model.bars) ? model.bars.length : 0;
-    const key = (sheetChartCode || "") + "|" + tf;
+    const key = (sheetChartCode || "") + "|" + sheetViewTf(tf); // v2.0.7: 분봉 세부 주기(1·3·5·10분)까지 key에 포함
     if (sheetView.key !== key) {
       sheetView = { key: key, bars: viewDefaultBars(tf, total), end: total, total: total };
     } else if (sheetView.total !== total) {
@@ -4397,6 +4513,34 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
+    updateMinTabsUI(); // v2.0.7: 분봉 세부 주기 줄은 분봉 탭일 때만 보인다
+  }
+
+  // v2.0.7 분봉 세부 주기(1분 · 3분 · 5분 · 10분) UI
+  function updateMinTabsUI() {
+    const box = document.getElementById("shMinTabs");
+    if (box) box.hidden = (sheetChartMode !== "zone_min");
+    document.querySelectorAll(".min-tab[data-min]").forEach((b) => {
+      const on = Number(b.getAttribute("data-min")) === sheetMinInterval;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function setMinInterval(n, save) {
+    const v = normMinInterval(n);
+    const changed = v !== sheetMinInterval;
+    sheetMinInterval = v;
+    if (save) { try { localStorage.setItem(LS_MIN_INTERVAL, String(v)); } catch (_) {} }
+    updateMinTabsUI();
+    if (changed) {
+      // v2.0.7: 1분 ↔ 3분 ↔ 5분 ↔ 10분 전환하면 확대/이동을 기본값으로 되돌린다 (같은 주기 새로고침에는 유지)
+      resetChartView();
+      sheetCrossIdx = -1;
+      sheetCrossY = -1;
+    }
+    if (sheetChartMode === "zone_min") renderZoneChart();
+    return v;
   }
 
   function ensureCandles(code, tf, force) {
@@ -4405,7 +4549,7 @@
     const cached = sheetCandles[key] || null;
     const now = Date.now();
     const age = cached && cached.ts ? now - cached.ts : Infinity;
-    const ttl = tf === "min" ? 30000 : 300000; // Kotlin 캐시(분 30초 / 일·주 5분)와 동일
+    const ttl = isMinDataTf(tf) ? 30000 : 300000; // Kotlin 캐시(분 30초 / 일·주 5분)와 동일 (v2.0.7: minfull 포함)
     const freshBars = cached && cached.bars && cached.bars.length && age < ttl;
     const freshErr = cached && cached.error && age < 15000;
     if (!force && (freshBars || freshErr)) return cached;
@@ -4426,6 +4570,7 @@
   function renderZoneChart() {
     if (sheetChartMode === "naver") return;
     const tf = CHART_TF[sheetChartMode] || "day";
+    const fetchTf = chartFetchTf(); // v2.0.7: 분봉 3·5·10분은 당일 전체 1분봉(minfull)을 받아 버킷 집계
     const vwLegend = document.getElementById("shVwapLegend");
     if (vwLegend) vwLegend.hidden = (tf !== "min");
     const code = sheetChartCode;
@@ -4442,10 +4587,14 @@
       if (msg) { msg.hidden = false; msg.textContent = "종목 정보가 없어"; }
       return;
     }
-    const cached = ensureCandles(code, tf, false);
-    if (cached && cached.bars && cached.bars.length) {
+    const cached = ensureCandles(code, fetchTf, false);
+    const rawBars = (cached && cached.bars && cached.bars.length) ? cached.bars : null;
+    // v2.0.7: 3·5·10분은 1분봉을 벽시계 버킷으로 묶어 모델·차트·타점 요약·VWAP 모두 같은 봉으로 계산한다
+    const bars = rawBars ? (fetchTf === "minfull" ? bucketMinuteBars(rawBars, sheetMinInterval) : rawBars) : null;
+    if (bars && bars.length) {
       if (msg) msg.hidden = true;
-      const model = computeZoneModel(cached.bars, tf);
+      const model = computeZoneModel(bars, tf);
+      if (tf === "min") model.minInterval = sheetMinInterval;
       sheetChartModel = model;
       sheetChartGeom = drawZoneCanvas(model, { crossIdx: sheetCrossIdx, crossY: sheetCrossY });
       renderRadarBar(model);
@@ -4595,7 +4744,7 @@
       loadSheetChart(sheetNaverType || "day_candle");
       return true;
     }
-    const tf = CHART_TF[sheetChartMode] || "day";
+    const tf = chartFetchTf(); // v2.0.7: 분봉 3·5·10분은 minfull(당일 전체 1분봉)을 새로 받는다
     const key = sheetCandleKey(sheetChartCode, tf);
     if (!isSheetCandleBusy(key)) requestSheetCandlesForce(sheetChartCode, tf);
     if (!isSheetQuoteBusy(sheetChartCode)) requestSheetQuote(sheetChartCode);
@@ -4630,7 +4779,7 @@
     if (!sheetLiveActive()) { stopSheetLiveTimer(); return false; }
     if (sheetRefreshBusy) return false;
     const code = sheetChartCode;
-    const tf = CHART_TF[sheetChartMode] || "day";
+    const tf = chartFetchTf(); // v2.0.7: 분봉 세부 주기에 맞는 원천(min / minfull)을 갱신
     const key = sheetCandleKey(code, tf);
     let did = false;
     if (!isSheetCandleBusy(key)) did = requestSheetCandlesForce(code, tf) || did;
@@ -4686,12 +4835,15 @@
     const tf = String(d.tf);
     const key = code + "|" + tf;
     sheetCandleReq[key] = 0;
-    const bars = normCandleBars(d.bars, tf);
+    // v2.0.7: minfull(당일 전체 1분봉)도 12자리 분봉 날짜 형식으로 받는다
+    const bars = normCandleBars(d.bars, isMinDataTf(tf) ? "min" : tf);
     sheetCandles[key] = {
       ts: Date.now(), tf: tf, bars: bars,
       error: bars.length ? "" : String(d.error || "empty")
     };
-    if (code === sheetChartCode && CHART_TF[sheetChartMode] === tf) {
+    // v2.0.7: 일봉이 도착하면 autoTarget/autoStop 보유 종목의 목표가·손절가를 차트 기준으로 다듬는다
+    if (tf === "day" && bars.length) applyAutoTargetsFromDailyCandles(code, bars);
+    if (code === sheetChartCode && chartFetchTf() === tf) {
       renderZoneChart(); // 같은 종목·주기면 ensureSheetView가 확대/이동 상태를 유지한다
       finishSheetRefresh();
     }
@@ -4726,7 +4878,7 @@
     fmtTargetPct: fmtTargetPct,
     vwapBadgeInfo: vwapBadgeInfo,
     getModel: function() { return sheetChartModel; },
-    getState: function() { return { mode: sheetChartMode, naverType: sheetNaverType, zoneOn: sheetZoneOn, crossIdx: sheetCrossIdx, geom: sheetChartGeom, view: { key: sheetView.key, bars: sheetView.bars, end: sheetView.end, total: sheetView.total } }; },
+    getState: function() { return { mode: sheetChartMode, naverType: sheetNaverType, zoneOn: sheetZoneOn, crossIdx: sheetCrossIdx, geom: sheetChartGeom, minInterval: sheetMinInterval, view: { key: sheetView.key, bars: sheetView.bars, end: sheetView.end, total: sheetView.total } }; },
     getView: function() { return { key: sheetView.key, bars: sheetView.bars, end: sheetView.end, total: sheetView.total, start: sheetChartGeom ? sheetChartGeom.start : 0, n: sheetChartGeom ? sheetChartGeom.n : 0, endIdx: sheetChartGeom ? sheetChartGeom.end : 0 }; },
     viewDefaultBars: viewDefaultBars,
     viewMinBars: viewMinBars,
@@ -4737,12 +4889,18 @@
     setLive: setSheetLive,
     liveTick: sheetLiveTick,
     closeSheet: closeSheet,
-    getLiveState: function() { return { on: sheetLiveOn, timer: !!sheetLiveTimer, timerId: sheetLiveTimer, refreshBusy: !!sheetRefreshBusy, candleBusy: isSheetCandleBusy(sheetCandleKey(sheetChartCode, CHART_TF[sheetChartMode] || "day")), quoteBusy: isSheetQuoteBusy(sheetChartCode) }; }
+    bucketMinuteBars: bucketMinuteBars,
+    setMinInterval: setMinInterval,
+    getMinInterval: function() { return sheetMinInterval; },
+    getLiveState: function() { return { on: sheetLiveOn, timer: !!sheetLiveTimer, timerId: sheetLiveTimer, refreshBusy: !!sheetRefreshBusy, candleBusy: isSheetCandleBusy(sheetCandleKey(sheetChartCode, chartFetchTf())), quoteBusy: isSheetQuoteBusy(sheetChartCode) }; }
   };
 
   // 초기 상태 (존 토글 기본 ON — 사용자가 끈 경우만 localStorage 값 존중)
   try { sheetZoneOn = localStorage.getItem(LS_ZONE_ON) !== "0"; } catch (_) { sheetZoneOn = true; }
+  // v2.0.7 분봉 세부 주기 초기값 (기본 1분 · 저장된 마지막 선택 복원)
+  try { sheetMinInterval = normMinInterval(localStorage.getItem(LS_MIN_INTERVAL)); } catch (_) { sheetMinInterval = 1; }
   updateNaverTabsUI();
+  updateMinTabsUI();
   setZoneOn(sheetZoneOn, false);
 
   // ----- v1.7.1 바텀시트 뉴스 8건 · 공시 5건 실시간 조회 -----
@@ -5064,6 +5222,10 @@
   document.querySelectorAll(".chart-tab[data-mode]").forEach((b) => {
     b.addEventListener("click", () => setChartMode(b.getAttribute("data-mode")));
   });
+  // v2.0.7 분봉 세부 주기 선택 (1분 · 3분 · 5분 · 10분)
+  document.querySelectorAll(".min-tab[data-min]").forEach((b) => {
+    b.addEventListener("click", () => setMinInterval(Number(b.getAttribute("data-min")), true));
+  });
   const shZoneToggleEl = document.getElementById("shZoneToggle");
   if (shZoneToggleEl) shZoneToggleEl.addEventListener("click", () => setZoneOn(!sheetZoneOn, true));
   const shZoneCanvasEl = document.getElementById("shZoneCanvas");
@@ -5180,6 +5342,114 @@
   // =====================================================================
 
   // ---------- 보유·관심 ----------
+  // ----- v2.0.7 자동 목표가/손절가 (차트 기반 · KRX 호가 단위 반올림) -----
+  //   신규 보유 종목은 먼저 +7% / -5% 기본값(autoTarget/autoStop = true)으로 채우고,
+  //   일봉(200봉)이 도착하면 목표가 = 최근 20일 고가 → 최근 60일 고가 → +7% 순(평단 +2%~+25% 안의 값만),
+  //   손절가 = {당일 시가, 전일 저가, 5일선, 20일선} 중 평단 -12%~-2% 안의 가장 높은 지지선 → -5% 순으로 다듬는다.
+  //   사용자가 수정 모달에서 목표가/손절가를 직접 바꾸면 그 필드의 auto 플래그를 해제해 이후 절대 덮어쓰지 않는다.
+  function roundKrxTick(price) {
+    const p = Number(price);
+    if (!isFinite(p) || p <= 0) return 0;
+    let tick;
+    if (p < 2000) tick = 1;
+    else if (p < 5000) tick = 5;
+    else if (p < 20000) tick = 10;
+    else if (p < 50000) tick = 50;
+    else if (p < 200000) tick = 100;
+    else if (p < 500000) tick = 500;
+    else tick = 1000;
+    return Math.round(p / tick) * tick;
+  }
+  function autoTargetFallback(avg) {
+    const a = Number(avg) || 0;
+    return a > 0 ? roundKrxTick(a * 1.07) : 0;
+  }
+  function autoStopFallback(avg) {
+    const a = Number(avg) || 0;
+    return a > 0 ? roundKrxTick(a * 0.95) : 0;
+  }
+  // 일봉 200봉 → 차트 기반 목표가: 최근 20봉 고가 → 최근 60봉 고가 → +7% (평단 +2%~+25% 안의 값만)
+  function autoTargetFromDaily(bars, avg) {
+    const a = Number(avg) || 0;
+    if (!(a > 0)) return 0;
+    const fallback = autoTargetFallback(a);
+    if (!Array.isArray(bars) || !bars.length) return fallback;
+    const lo = a * 1.02, hi = a * 1.25;
+    const n = bars.length;
+    let hi20 = -Infinity, hi60 = -Infinity;
+    for (let i = Math.max(0, n - 20); i < n; i++) { const h = Number(bars[i].h); if (h > hi20) hi20 = h; }
+    for (let i = Math.max(0, n - 60); i < n; i++) { const h = Number(bars[i].h); if (h > hi60) hi60 = h; }
+    if (isFinite(hi20) && hi20 >= lo && hi20 <= hi) return roundKrxTick(hi20);
+    if (isFinite(hi60) && hi60 >= lo && hi60 <= hi) return roundKrxTick(hi60);
+    return fallback;
+  }
+  // 일봉 200봉 → 차트 기반 손절가: {당일 시가, 전일 저가, 5일선, 20일선} 중 평단 -12%~-2% 안에서 가장 높은 지지선 → -5%
+  function autoStopFromDaily(bars, avg) {
+    const a = Number(avg) || 0;
+    if (!(a > 0)) return 0;
+    const fallback = autoStopFallback(a);
+    if (!Array.isArray(bars) || !bars.length) return fallback;
+    const n = bars.length;
+    const last = bars[n - 1];
+    const prev = n >= 2 ? bars[n - 2] : null;
+    const cands = [];
+    const todayOpen = Number(last && last.o);
+    if (isFinite(todayOpen) && todayOpen > 0) cands.push(todayOpen);
+    const prevLow = prev ? Number(prev.l) : NaN;
+    if (isFinite(prevLow) && prevLow > 0) cands.push(prevLow);
+    const ma5arr = calcSMA(bars, 5);
+    const ma5 = ma5arr[n - 1];
+    if (ma5 != null && isFinite(ma5) && ma5 > 0) cands.push(Number(ma5));
+    const ma20arr = calcSMA(bars, 20);
+    const ma20 = ma20arr[n - 1];
+    if (ma20 != null && isFinite(ma20) && ma20 > 0) cands.push(Number(ma20));
+    const lo = a * 0.88, hi = a * 0.98;
+    const inRange = cands.filter((v) => v >= lo && v <= hi);
+    if (inRange.length) return roundKrxTick(Math.max.apply(null, inRange));
+    return fallback;
+  }
+  const autoTargetReqAt = {};
+  // 일봉이 도착한 종목 중 autoTarget/autoStop인 보유 종목의 목표가·손절가를 차트 기준으로 다듬는다
+  function applyAutoTargetsFromDailyCandles(code, bars) {
+    const c = String(code || "");
+    if (!c || !Array.isArray(bars) || !bars.length) return false;
+    let changed = false;
+    holdings.forEach((h) => {
+      if (!h || h.code !== c) return;
+      const a = Number(h.avg) || 0;
+      if (!(a > 0)) return;
+      if (h.autoTarget) {
+        const t = autoTargetFromDaily(bars, a);
+        if (t > 0 && t !== (Number(h.target) || 0)) { h.target = t; changed = true; }
+      }
+      if (h.autoStop) {
+        const s = autoStopFromDaily(bars, a);
+        if (s > 0 && s !== (Number(h.stop) || 0)) { h.stop = s; changed = true; }
+      }
+    });
+    if (changed) {
+      saveHoldings();
+      if (activeTab === "holdings") renderGrid();
+    }
+    return changed;
+  }
+  // autoTarget/autoStop 종목의 일봉(200봉)을 백그라운드로 요청 (KIS 동기화·신규 추가 직후)
+  function requestAutoTargetCandles(onlyCode) {
+    const br = window.AndroidBridge;
+    if (!br || typeof br.fetchCandles !== "function") return 0;
+    const now = Date.now();
+    let n = 0;
+    holdings.forEach((h) => {
+      if (!h || !(Number(h.avg) > 0)) return;
+      if (!(h.autoTarget || h.autoStop)) return;
+      if (onlyCode && h.code !== onlyCode) return;
+      if (autoTargetReqAt[h.code] && now - autoTargetReqAt[h.code] < 15000) return;
+      autoTargetReqAt[h.code] = now;
+      try { br.fetchCandles(h.code, "day"); n++; } catch (_) {}
+    });
+    return n;
+  }
+
   function loadHoldings() {
     try {
       const raw = localStorage.getItem(LS_HOLDINGS);
@@ -5200,7 +5470,10 @@
           target: Number(x.target) || 0,
           stop: Number(x.stop) || 0,
           exclude: !!x.exclude,
-          kis: !!x.kis
+          kis: !!x.kis,
+          // v2.0.7: 자동(차트 기반) 목표가/손절가 플래그 — 없으면 수동(false)으로 간주해 기존 값을 그대로 보존
+          autoTarget: !!x.autoTarget,
+          autoStop: !!x.autoStop
         });
       });
       return out;
@@ -5767,22 +6040,41 @@
     const include = !!document.getElementById("hmInclude").checked;
     const code = holdModalPick.code;
     let name = holdModalPick.name || code;
+    let wantAutoCandle = false;
     if (holdingEditId) {
       const h = holdings.find((x) => x.id === holdingEditId);
       if (h) {
         if (!name || name === code) name = h.name || code;
-        Object.assign(h, { code: code, name: name, avg: avg, qty: qty, target: target > 0 ? target : 0, stop: stop > 0 ? stop : 0, exclude: !include });
+        const newTarget = target > 0 ? target : 0;
+        const newStop = stop > 0 ? stop : 0;
+        // v2.0.7: 수정 모달에서 목표가·손절가를 사용자가 바꿔 입력한 필드만 auto 플래그를 해제해 수동 값을 잠근다
+        const keepAutoT = !!h.autoTarget && newTarget === (Number(h.target) || 0);
+        const keepAutoS = !!h.autoStop && newStop === (Number(h.stop) || 0);
+        Object.assign(h, { code: code, name: name, avg: avg, qty: qty, target: newTarget, stop: newStop, exclude: !include, autoTarget: keepAutoT, autoStop: keepAutoS });
+        wantAutoCandle = keepAutoT || keepAutoS;
       }
     } else {
       const ex = holdings.find((x) => x.code === code);
       if (ex) {
         if (!name || name === code) name = ex.name || code;
-        Object.assign(ex, { name: name, avg: avg, qty: qty, target: target > 0 ? target : 0, stop: stop > 0 ? stop : 0, exclude: !include });
+        const exT = Number(ex.target) || 0, exS = Number(ex.stop) || 0;
+        // v2.0.7: 비어 있는 목표가/손절가는 기존 값 보존 → 없으면 +7%/-5% 기본값(자동 플래그 true)
+        const newTarget = target > 0 ? target : (exT > 0 ? exT : autoTargetFallback(avg));
+        const newStop = stop > 0 ? stop : (exS > 0 ? exS : autoStopFallback(avg));
+        const autoTarget = target > 0 ? false : (exT > 0 ? !!ex.autoTarget : (newTarget > 0));
+        const autoStop = stop > 0 ? false : (exS > 0 ? !!ex.autoStop : (newStop > 0));
+        Object.assign(ex, { name: name, avg: avg, qty: qty, target: newTarget, stop: newStop, exclude: !include, autoTarget: autoTarget, autoStop: autoStop });
+        wantAutoCandle = autoTarget || autoStop;
       } else {
-        holdings.push({ id: "h_" + code + "_" + Date.now(), code: code, name: name, avg: avg, qty: qty, target: target > 0 ? target : 0, stop: stop > 0 ? stop : 0, exclude: !include });
+        // v2.0.7 신규 추가: 목표가·손절가를 비워 두면 +7%/-5% 기본값으로 채우고 auto 플래그를 세워 일봉 차트로 다듬는다
+        const newTarget = target > 0 ? target : autoTargetFallback(avg);
+        const newStop = stop > 0 ? stop : autoStopFallback(avg);
+        holdings.push({ id: "h_" + code + "_" + Date.now(), code: code, name: name, avg: avg, qty: qty, target: newTarget, stop: newStop, exclude: !include, autoTarget: !(target > 0) && newTarget > 0, autoStop: !(stop > 0) && newStop > 0 });
+        wantAutoCandle = !(target > 0) || !(stop > 0);
       }
     }
     saveHoldings();
+    if (wantAutoCandle) requestAutoTargetCandles(code);
     closeHoldModal();
     refreshHoldings();
     renderGrid();
@@ -5840,10 +6132,11 @@
       const ex = holdings.find((x) => x.code === r.code);
       if (ex) {
         if (r.name) ex.name = r.name;
-        Object.assign(ex, { avg: r.avg, qty: r.qty, target: r.target, stop: r.stop, exclude: r.exclude });
+        // v2.0.7: 일괄 가져오기는 사용자가 직접 넣은 값으로 보고 auto 플래그를 해제(0도 그대로 유지)
+        Object.assign(ex, { avg: r.avg, qty: r.qty, target: r.target, stop: r.stop, exclude: r.exclude, autoTarget: false, autoStop: false });
         updated++;
       } else {
-        holdings.push({ id: "h_" + r.code + "_" + Date.now() + "_" + added, code: r.code, name: r.name || r.code, avg: r.avg, qty: r.qty, target: r.target, stop: r.stop, exclude: r.exclude });
+        holdings.push({ id: "h_" + r.code + "_" + Date.now() + "_" + added, code: r.code, name: r.name || r.code, avg: r.avg, qty: r.qty, target: r.target, stop: r.stop, exclude: r.exclude, autoTarget: false, autoStop: false });
         added++;
       }
     });
@@ -6156,7 +6449,7 @@
       seen[it.code] = true;
       const ex = holdings.find((h) => h.code === it.code);
       if (ex) {
-        next.push({
+        const exObj = {
           id: ex.id,
           code: it.code,
           name: it.name || ex.name || it.code,
@@ -6166,18 +6459,32 @@
           stop: Number(ex.stop) || 0,
           exclude: !!ex.exclude,
           kis: true
-        });
+        };
+        // v2.0.7: 저장된 목표가·손절가(수동 값)는 절대 덮어쓰지 않는다 — 비어(0) 있을 때만 +7%/-5% 기본값을 자동으로 채운다
+        if (!(exObj.target > 0)) {
+          if (exObj.avg > 0) { exObj.target = autoTargetFallback(exObj.avg); exObj.autoTarget = true; }
+          else exObj.autoTarget = false;
+        } else exObj.autoTarget = !!ex.autoTarget;
+        if (!(exObj.stop > 0)) {
+          if (exObj.avg > 0) { exObj.stop = autoStopFallback(exObj.avg); exObj.autoStop = true; }
+          else exObj.autoStop = false;
+        } else exObj.autoStop = !!ex.autoStop;
+        next.push(exObj);
       } else {
+        const avgNew = it.avg > 0 ? it.avg : 0;
+        // v2.0.7 신규 한투 잔고 종목: +7%/-5% 기본값 + auto 플래그 → 일봉이 오면 차트 기반으로 자동 다듬는다
         next.push({
           id: "h_" + it.code + "_" + now,
           code: it.code,
           name: it.name || it.code,
-          avg: it.avg > 0 ? it.avg : 0,
+          avg: avgNew,
           qty: it.qty,
-          target: 0,
-          stop: 0,
+          target: autoTargetFallback(avgNew),
+          stop: autoStopFallback(avgNew),
           exclude: false,
-          kis: true
+          kis: true,
+          autoTarget: avgNew > 0,
+          autoStop: avgNew > 0
         });
       }
     });
@@ -6213,6 +6520,7 @@
     });
     holdingsPricesAt = Date.now();
     saveHoldings();
+    requestAutoTargetCandles(); // v2.0.7: autoTarget/autoStop 종목의 일봉을 받아 차트 기반 목표가·손절가로 다듬기 시작
     return items.length;
   }
   // Called from MainActivity via webView.evaluateJavascript("window.onKisBalance(...)")
@@ -6620,6 +6928,14 @@
     setTab: setTab,
     setNewsCat: setNewsCat,
     loadNewsPage: loadNewsPage,
+    // v2.0.7 자동 목표가/손절가 도우미
+    roundKrxTick: roundKrxTick,
+    autoTargetFallback: autoTargetFallback,
+    autoStopFallback: autoStopFallback,
+    autoTargetFromDaily: autoTargetFromDaily,
+    autoStopFromDaily: autoStopFromDaily,
+    applyAutoTargetsFromDailyCandles: applyAutoTargetsFromDailyCandles,
+    requestAutoTargetCandles: requestAutoTargetCandles,
     SCHEDULE_LINKS: SCHEDULE_LINKS
   };
 
@@ -6934,6 +7250,36 @@
 
   // v1.9 보유·관심 · 뉴스·일정 초기화
   initV19Tabs();
+
+  // ----- v2.0.7 Android 뒤로 가기 처리 -----
+  // MainActivity의 OnBackPressedCallback이 window.handleBackPress()를 호출한다.
+  //   1) 열린 오버레이(차트 시트·종목 추가/수정·일괄 가져오기/내보내기·한투 연동 설정)가 있으면 맨 위 하나만 닫는다 → "handled"
+  //   2) 다른 탭에 있으면 '주도주' 탭으로 돌아간다 → "handled"
+  //   3) '주도주' 탭에 오버레이도 없으면 "root" → Kotlin이 2초 내 두 번 누르면 종료(첫 누름은 토스트 안내)
+  function isOverlayOpenById(id) {
+    const el = document.getElementById(id);
+    return !!(el && el.classList && el.classList.contains("open"));
+  }
+  window.handleBackPress = function() {
+    // DOM에서 나중에 놓인 모달이 위에 그려지므로 한투 → 일괄 → 종목추가 → 차트 시트 순으로 확인한다
+    const overlays = [
+      { id: "kisBackdrop", close: closeKisModal },
+      { id: "bulkBackdrop", close: closeBulkModal },
+      { id: "holdBackdrop", close: closeHoldModal },
+      { id: "backdrop", close: closeSheet },
+    ];
+    for (let i = 0; i < overlays.length; i++) {
+      if (isOverlayOpenById(overlays[i].id)) {
+        try { overlays[i].close(); } catch (_) {}
+        return "handled";
+      }
+    }
+    if (activeTab !== "leading") {
+      setTab("leading", true);
+      return "handled";
+    }
+    return "root";
+  };
 })();
 </script>
 </body>
