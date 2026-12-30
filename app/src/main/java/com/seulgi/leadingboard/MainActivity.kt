@@ -126,6 +126,12 @@ class MainActivity : AppCompatActivity() {
                 onResult = { obj -> pushScanResult(obj.toString()) }
             )
 
+        // v2.0.9: ⚡ 실시간 거래량 폭발 — 최근 5분봉이 직전 20봉 평균 대비 2.5배 이상 터진 종목(네이버 공개 분봉, 거래대금 100억↑).
+        //   결과는 window.onVolumeBurst(json)로 전달한다. 조회가 이미 진행 중이면 false.
+        @JavascriptInterface
+        fun scanVolumeBurst(): Boolean =
+            VolumeBurstScanner.startScan { obj -> postToJs("onVolumeBurst", obj) }
+
         // v2.0.8: 자동검색은 백그라운드 ForegroundService가 단독으로 돈다(서비스가 활성일 땐 여기서 중복 스캔하지 않는다).
         @JavascriptInterface
         fun runAutoConditionScan(): Boolean {
