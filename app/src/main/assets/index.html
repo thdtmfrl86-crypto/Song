@@ -2302,8 +2302,8 @@
   }
   .hm-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-  /* ================= v2.0.9 ⚡ 실시간 거래량 폭발 카드 ================= */
-  .card.vol-burst-card { border-color: var(--vol-border); }
+  /* ================= v2.0.9 ⚡ 실시간 거래량 폭발 카드 (v2.1.0: 주도주 탭 맨 위 전폭) ================= */
+  .card.vol-burst-card { border-color: var(--vol-border); grid-column: 1 / -1; }
   .card.vol-burst-card .card-head {
     background: var(--vol-head);
     border-bottom-color: var(--vol-border);
@@ -2746,7 +2746,7 @@
   const VOL_TV_MIN_EOK = 100;
   const VOL_SPIKE_MIN = 2.5;
   const VOL_STALE_MIN = 15;
-  const VOL_TOP_N = 12;
+  const VOL_TOP_N = 4; // v2.1.0: 주도주 탭 상단 카드 — 정렬·필터 후 최대 4종목만 표시
   const VOL_SORT_MODES = ["spike", "tv5", "rate"];
   const VOL_JUNK_KEYWORDS = ["스팩", "리츠", "KODEX", "TIGER", "ACE", "SOL", "RISE", "PLUS", "HANARO", "ETF", "ETN"];
   // v2.0.1 제비용(매도 거래세 + 매수/매도 온라인 수수료) 포함 표시 — 기본 ON, 요율은 % 단위
@@ -3170,7 +3170,7 @@
     if (save) { try { localStorage.setItem(LS_TAB, activeTab); } catch (_) {} }
     renderGrid();
     if (activeTab === "holdings") ensureHoldingsPrices();
-    if (activeTab === "scan") ensureVolumeBurst(); // v2.0.9: 조건검색 탭을 열면 실시간 거래량 폭발 첫 조회
+    if (activeTab === "leading") ensureVolumeBurst(); // v2.1.0: 주도주 탭을 열면 실시간 거래량 폭발 첫 조회
     if (activeTab === "news") ensureNewsLoaded();
   }
 
@@ -3449,7 +3449,7 @@
     if (volBurstInFlight) return false;
     if (!(window.AndroidBridge && typeof window.AndroidBridge.scanVolumeBurst === "function")) {
       volBurstError = "거래량 폭발은 폰 앱에서 불러와요";
-      if (activeTab === "scan") renderGrid();
+      if (activeTab === "leading") renderGrid();
       return false;
     }
     volBurstInFlight = true;
@@ -3461,7 +3461,7 @@
       volBurstInFlight = false;
       volBurstError = "거래량 폭발 요청을 보내지 못했어";
     }
-    if (activeTab === "scan") renderGrid();
+    if (activeTab === "leading") renderGrid();
     return ok;
   }
   // Called from MainActivity via webView.evaluateJavascript("window.onVolumeBurst(...)")
@@ -3471,23 +3471,23 @@
     volBurstInFlight = false;
     if (!d || d.ok === false) {
       volBurstError = (d && d.error) ? String(d.error) : "거래량 폭발을 불러오지 못했어";
-      if (activeTab === "scan") renderGrid();
+      if (activeTab === "leading") renderGrid();
       return false;
     }
     volBurstError = "";
     if (!d.at) d.at = Date.now();
     if (!d.time) d.time = fmtTimeKst(d.at);
     volBurstData = d;
-    if (activeTab === "scan") renderGrid();
+    if (activeTab === "leading") renderGrid();
     return true;
   };
   function ensureVolumeBurst() {
-    if (activeTab !== "scan") return;
+    if (activeTab !== "leading") return;
     if (volBurstInFlight || volBurstData || volBurstError) return;
     requestVolumeBurst();
   }
   function checkVolumeBurstAutoTick() {
-    if (activeTab !== "scan") return;
+    if (activeTab !== "leading") return;
     if (document.visibilityState === "hidden") return;
     if (!(volAutoSec > 0)) return;
     if (volBurstInFlight) return;
@@ -3499,14 +3499,14 @@
   function setVolSort(mode, save) {
     volSort = VOL_SORT_MODES.indexOf(mode) >= 0 ? mode : "spike";
     if (save) saveVolSort();
-    if (activeTab === "scan") renderGrid();
+    if (activeTab === "leading") renderGrid();
     return volSort;
   }
   function setVolAuto(sec, save) {
     const n = Number(sec);
     volAutoSec = (n === 0 || n === 15 || n === 30) ? n : 30;
     if (save) saveVolAutoSec();
-    if (activeTab === "scan") renderGrid();
+    if (activeTab === "leading") renderGrid();
     return volAutoSec;
   }
   function volRowOpenSheet(it) {
@@ -3664,7 +3664,10 @@
     } else {
       const label = res.live ? "실시간" : "(직전 장 막판 5분 기준)";
       const modeText = volSort === "spike" ? "지금 배수순" : (volSort === "tv5" ? "5분 대금순" : "등락률순");
-      st.textContent = label + " · 최근 5분봉(최근 2봉 중 큰 봉) ÷ 직전 20봉 평균 ≥ 2.5x · 대금 100억↑ · " + modeText + " · " + res.items.length + "종목";
+      const cntText = res.total > res.items.length
+        ? ("상위 " + res.items.length + " / " + res.total + "종목")
+        : (res.total + "종목");
+      st.textContent = label + " · 최근 5분봉(최근 2봉 중 큰 봉) ÷ 직전 20봉 평균 ≥ 2.5x · 대금 100억↑ · " + modeText + " · " + cntText;
     }
     card.appendChild(st);
 
@@ -3687,9 +3690,13 @@
       card.appendChild(e);
       return card;
     }
+    // v2.1.0: 검색 필터까지 적용한 뒤 정렬 순서대로 최대 4종목만 표시한다
+    shown = shown.slice(0, VOL_TOP_N);
     const desc = document.createElement("div");
     desc.className = "card-desc";
-    desc.textContent = `5분봉 거래량 급증 ${res.items.length}종목 · 배지 시각이 최근일수록 지금 막 터진 것`;
+    desc.textContent = res.total > shown.length
+      ? `5분봉 거래량 급증 ${res.total}종목 중 상위 ${shown.length}종목 · 배지 시각이 최근일수록 지금 막 터진 것`
+      : `5분봉 거래량 급증 ${shown.length}종목 · 배지 시각이 최근일수록 지금 막 터진 것`;
     card.appendChild(desc);
     shown.forEach((it) => card.appendChild(buildVolBurstRow(it)));
     return card;
@@ -3705,9 +3712,7 @@
 
     // v2.0.7 조건검색 탭: 실시간 조건검색 카드 3장을 위에, 일별 포착 기록(지나간 기록)은 아래에
     if (activeTab === "scan") {
-      // v2.0.9: ⚡ 실시간 거래량 폭발 카드를 맨 위에 배치 (기존 3개 조건검색 카드·기록은 그대로 아래)
-      const volCard = buildVolumeBurstCard(q);
-      if (volCard) { grid.appendChild(volCard); count++; }
+      // v2.1.0: ⚡ 실시간 거래량 폭발 카드는 주도주 탭으로 이동 — 조건검색 탭은 3개 검색기 카드 + 기록만
       SCAN_SECTIONS.forEach((def) => {
         const card = buildScanCard(def, q);
         if (card) { grid.appendChild(card); count++; }
@@ -3738,6 +3743,10 @@
       updateNewStrip();
       return;
     }
+
+    // v2.1.0: ⚡ 실시간 거래량 폭발 카드를 주도주 탭 맨 위에 배치 (테마 카드·개별이슈는 그대로 아래)
+    const volCard = buildVolumeBurstCard(q);
+    if (volCard) { grid.appendChild(volCard); count++; }
 
     // v1.7 주도주 탭: 주도 테마 8개 + 개별이슈 1개 (12칸 통합 그리드에서 분리)
     if (!currentData || !Array.isArray(currentData.themes)) {
