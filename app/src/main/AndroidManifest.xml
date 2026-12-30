@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- v2.0.8: 백그라운드 조건검색 감시 ForegroundService (dataSync) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <!-- v1.6 한국투자증권 앱 바로 열기 (Android 11+ 패키지 가시성) -->
     <queries>
@@ -31,5 +34,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- v2.0.8: 화면이 꺼져도 조건검색을 계속 돌리는 포그라운드 서비스 (상시 무음 상태 알림 + 중지 버튼) -->
+        <service
+            android:name=".ScanForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

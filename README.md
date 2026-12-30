@@ -169,6 +169,21 @@
   - v2.0.6 기능(핀치 확대/축소·한 손가락 좌우 이동·`−/+ /원위치`, `↻` 새로고침·`실시간` 5초 토글, 보이는 창 기준 Y축, `증권앱 이동` 칩, 상단 ✕ 닫기, 주도주 탭 보유 종목 연두색 강조, 목표가 레인보우/손절가 빨간 반짝임, `🎯 목표 도달` 고대비 뱃지, `합계 제외` 한 번, 제비용 토글, KIS 읽기 전용 잔고 동기화, 4탭·뉴스·일정·조건검색·차임벨)은 모두 그대로.
   - 버전 `versionCode 23` / `versionName "2.0.7"`.
 
+- v2.0.8: **백그라운드 조건검색 감시 ForegroundService (`ScanForegroundService.kt`) + 공용 스캐너 (`ConditionScanner.kt`)**
+  - **왜**: v2.0.7까지 자동검색은 WebView JS `setTimeout` + `MainActivity`의 15초 핸들러 루프에 기대어, 화면이 꺼지거나 앱을 내리면 Android가 멈춰 조건검색이 끊겼다. 이제 **같은 Kotlin 스캔 엔진을 ForegroundService가 직접 돌려** 화면이 꺼져 있어도(앱이 백그라운드에 있어도) 주기대로 계속 검색하고, 새 종목이 뜨면 v1.7과 똑같은 `2번 상승 3음 차임` 알림으로 알려 준다.
+  - **공용 스캐너 `ConditionScanner.kt`**: v2.0.7 `MainActivity`에 있던 조건검색 엔진을 그대로 추출해 화면과 서비스가 **같은 코드·같은 중첩 잠금(`AtomicBoolean scanning`)·같은 `SharedPreferences(scan_prefs)`**를 쓴다. 후보 풀(KOSPI·KOSDAQ page 1..11, 등락률≥1%, 우·스팩·리츠·ETF 제외), 3개 조건식(`세력_돌파` 거래대금 100억~2,000억·전일 50억↓·5일선 이격 107%↓ / `초강세업글_돌파` 300일 BB+엔벨로프(30,10) 동시 돌파·5일평균 50만주·100억↑·5>224선 / `정배열_이격` 시총 1,000억~2조·50억↑·양봉·60일선 당일 돌파·105~112%·RSI 50~65), 신호등 점수, 위험 공시·뉴스, `first_seen_{yyyy-MM-dd}` 최초 포착 시각, `records_{yyyy-MM-dd}` 일별 기록(최근 30일), `breakout_history`, `alerted_today_{yyyy-MM-dd}`(중복 알림 방지)까지 v2.0.7과 100% 같은 형식·같은 임계값이다.
+  - **주기·장 시간**: 사용자가 고른 주기(`10초(휴식)` / `30초` / `1분` / `3분` / `5분`)를 따른다. 모두 **스캔이 끝난 뒤** 대기(10초 → 완료 후 10초, 30초 → 완료 후 최소 15초, 그 외 설정 주기)해 스캔이 겹치지 않는다. 자동 스캔은 **평일 07:50~20:05 KST**(NXT 장전·정규·시간외)에만 실제 네트워크 요청을 하고, 그 밖(주말 포함)에는 요청 없이 상태 문구만 `장외 대기 중`으로 바꾼다.
+  - **상시 상태 알림(무음·낮은 중요도 채널 `scan_service_status`)**: 제목 `오늘의 주도주 · 검색기 감시 중`, 본문은 주기와 마지막 검사 시각을 보여 주는 `주기 1분 · 최근 16:05 · 포착 시 알림`(장외에는 `장외 대기 중 · 주기 1분 · 최근 16:05`). 알림을 누르면 `MainActivity`가 열리고(`SINGLE_TOP | CLEAR_TOP`), **`중지`** 액션을 누르면 서비스가 깔끔하게 종료되면서 `자동검색 OFF`가 저장되고 화면 토글(`자동검색 ON/OFF`)도 `window.onAutoScanState(false, false, …)` 콜백으로 바로 OFF로 바뀐다. 새 포착 알림은 v1.7과 같은 `condition_alerts_chime_v2`(소리 ON) / `condition_alerts_muted_v2`(소리 OFF, `scan_prefs.sound_enabled` 존중) 채널을 그대로 쓴다.
+  - **화면·서비스 동기화(중복 스캔 방지)**: `조건검색` 탭의 `자동검색 ON/OFF` 토글을 켜면 `AndroidBridge.setBackgroundScan(true)` → `startForegroundService(...)`로 서비스가 시작된다(Android 13+ `POST_NOTIFICATIONS` 권한이 없으면 권한을 요청하고, 서비스가 못 뜨면 기존 WebView 타이머로 자동 폴백). **서비스가 활성인 동안에는 WebView 자동검색 타이머를 멈추고**(`bgScanActive`), 서비스가 `ScanEvents` → `MainActivity` → `window.onScanProgress/onScanData`로 결과를 밀어 준다. 토글을 끄거나 알림 `중지`를 누르면 `setBackgroundScan(false)`로 서비스가 종료되고 UI가 동기화된다. 화면에 돌아오면(`onResume`) `syncScanStateToJs()`가 서비스 상태·마지막 백그라운드 스캔 결과를 즉시 반영한다.
+  - **배터리 제한 없음 설정 칩**: `조건검색` 탭 자동검색 바에 `🔋 배터리 제한 없음` 버튼(`#battOptBtn`)과 한 줄 안내를 추가했다. 누르면 `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`(시스템 배터리 최적화 앱 목록)를 열고, 실패하면 이 앱 상세 설정(`ACTION_APPLICATION_DETAILS_SETTINGS`)으로 폴백한다. 제한된 권한(`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`)은 요청하지 않는다. 이미 제한 없음이면 버튼이 `🔋 배터리 제한 없음 ✓`로 바뀐다(앱 밖/브리지 없음이면 `폰 앱에서만 열려`를 잠깐 표시하고 오류 없이 끝난다).
+  - **삼성·안드로이드 배터리 설정 안내(한 번만 해 두면 백그라운드 감시가 안 끊깁니다)**:
+    - **삼성 One UI**: `설정 → 배터리 → 백그라운드 사용 제한 → 절전 예외 앱`(또는 `설정 → 배터리 → 배터리 최적화 앱`에서 `모든 앱` 선택) → **오늘의 주도주**를 찾아 **제한 없음(절전 예외)**으로 등록. 이어서 `설정 → 앱 → 오늘의 주도주 → 배터리 → 제한 없음`, 그리고 `최근 앱(왼쪽 아래 최근 사용 앱) → 오늘의 주도주 아이콘 → 잠금`(앱 고정)까지 해 두면 삼성이 화면이 꺼진 뒤 서비스를 잠그지 않는다.
+    - **일반 안드로이드(픽셀 등)**: `설정 → 배터리 → 배터리 최적화 → 모든 앱 → 오늘의 주도주 → 최적화하지 않음`. 알림 권한(Android 13+) `허용`도 유지해야 포착 알림과 감시 상태 알림이 보인다.
+  - **매니페스트**: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` 권한 + `<service android:name=".ScanForegroundService" android:exported="false" android:foregroundServiceType="dataSync" />` 등록(Android 14/15/16 대응).
+  - **검증**: QuickJS 스모크 테스트 849개 PASS(v2.0.7의 784개 + v2.0.8 신규 65개 — 자동검색 토글의 서비스 start/stop 호출, `window.onAutoScanState` 알림 중지·동기화 콜백의 토글/타이머 갱신, 서비스 활성 중 WebView 타이머 중지·`fireAutoScan` 무호출, 배터리 버튼의 브리지 없음/예외 안전성, ConditionScanner 3식 임계값·채널·SharedPreferences 형식 일치, 매니페스트·서비스 선언 확인). Kotlin 컴파일·APK 빌드·`aapt2` 매니페스트 확인·`apksigner`/`zipalign` 검증 완료.
+  - v2.0.7 기능(분봉 1·3·5·10분, Android 뒤로 가기, 탭 순서 `주도주|조건검색|뉴스·일정|보유·관심`, 실시간 검색 카드가 기록 위, 차트 기반 자동 목표/손절, 확대·이동·핀치, `↻`+`실시간` 5초, KIS 읽기 전용 잔고, 제비용 ON/OFF, 목표 레인보우/손절 빨간 반짝임, `🎯 목표 도달` 뱃지, `합계 제외` 한 번, 타이트한 `stopRef`, 상단 `✕`, 보유 행 연두색, `증권앱 이동` 칩)은 모두 그대로.
+  - 버전 `versionCode 24` / `versionName "2.0.8"`.
+
 ## 로컬 빌드
 
 JDK 17 + Android SDK(compileSdk 34) + Gradle 8.7:

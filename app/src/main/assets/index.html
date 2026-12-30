@@ -1164,6 +1164,11 @@
   .btn-scan.running { opacity: 0.55; pointer-events: none; }
   .btn-test { min-width: 46px; justify-content: center; }
   .btn-test.done { background: var(--scan-strong); border-color: var(--scan-strong); color: #fff; opacity: 1; }
+  /* v2.0.8: 배터리 제한 없음 설정 칩 + 안내 */
+  .btn-batt { background: var(--surface); border-color: var(--line-strong); color: var(--muted); }
+  .btn-batt.on { background: var(--ind-head); border-color: var(--ind-border); color: var(--ind-text); }
+  .as-hint { font-size: 10px; font-weight: 600; color: var(--muted); line-height: 1.35; padding: 0 1px; }
+  .as-hint b { color: var(--scan-text); }
   .btn-sound.on {
     background: var(--ind-head);
     border-color: var(--ind-border);
@@ -2237,8 +2242,10 @@
         </div>
         <button class="btn-scan-auto btn-sound on" id="soundBtn" type="button" aria-pressed="true" aria-label="알림 소리 켜기/끄기">🔔 소리 ON</button>
         <button class="btn-scan btn-test" id="testNotifBtn" type="button" aria-label="테스트 알림 보내기">테스트</button>
+        <button class="btn-scan btn-batt" id="battOptBtn" type="button" aria-pressed="false" aria-label="배터리 제한 없음 설정">🔋 배터리 제한 없음</button>
       </div>
       <div class="as-meta" id="scanMeta">스캔 전</div>
+      <div class="as-hint" id="battHint">화면이 꺼져도 자동검색이 안 끊기게 <b>배터리 제한 없음</b>으로 둬 · 삼성: 설정 → 배터리 → 백그라운드 사용 제한 → 절전 예외 → 오늘의 주도주</div>
       <div class="scan-progress" id="scanProgress" hidden><div class="scan-progress-fill" id="scanFill"></div></div>
     </section>
 
@@ -2576,6 +2583,10 @@
   let scanIntervalSec = 60;
   let scanAutoTimer = null;
   let nextScanAt = 0;
+  // v2.0.8: 백그라운드 검색기(ForegroundService) 상태 — bgScanActive면 서비스가 루프를 단독으로 돌린다(WebView 타이머 정지)
+  let bgScanActive = false;
+  let bgServiceStatus = "";
+  let battTimer = null;
   let soundOn = true;
   let testNotifTimer = null;
   // ----- v1.7 탭 · 일별 기록 상태 -----
@@ -3127,7 +3138,9 @@
       parts.push("스캔 전");
     }
     if (scanAutoOn) {
-      if (nextScanAt) {
+      if (bgScanActive) {
+        parts.push("백그라운드 감시 중" + (bgServiceStatus ? " · " + bgServiceStatus : ""));
+      } else if (nextScanAt) {
         const remain = Math.max(0, Math.ceil((nextScanAt - Date.now()) / 1000));
         parts.push(`다음 스캔 ${remain}초`);
       } else {
@@ -3202,9 +3215,10 @@
   }
 
   // 완료 시점 기준으로 다음 자동 스캔 예약 (요청 중첩 방지)
+  // v2.0.8: 백그라운드 감시 서비스가 활성이면 서비스가 루프를 단독으로 돌리므로 WebView 타이머는 걸지 않는다(중복 스캔 방지)
   function rescheduleAutoFromNow() {
     if (scanAutoTimer) { clearTimeout(scanAutoTimer); scanAutoTimer = null; }
-    if (!scanAutoOn) {
+    if (!scanAutoOn || bgScanActive) {
       nextScanAt = 0;
       refreshScanMeta();
       return;
@@ -3217,7 +3231,7 @@
 
   function fireAutoScan() {
     scanAutoTimer = null;
-    if (!scanAutoOn) { nextScanAt = 0; refreshScanMeta(); return; }
+    if (!scanAutoOn || bgScanActive) { nextScanAt = 0; refreshScanMeta(); return; }
     if (scanRunning) { rescheduleAutoFromNow(); return; }
     let started = false;
     try {
@@ -3283,6 +3297,37 @@
     }
     renderGrid();
     rescheduleAutoFromNow();
+  };
+
+  // v2.0.8: Kotlin(MainActivity·ScanForegroundService)이 자동검색 상태를 동기화할 때 호출한다.
+  //   - 알림 [중지] 버튼·서비스 시작/종료·화면 복귀 → 토글 UI를 서비스 상태에 맞추고
+  //   - 서비스가 활성이면 WebView 자동검색 타이머를 멈춘다(중복 스캔 방지).
+  window.onAutoScanState = function(on, serviceActive, status) {
+    if (typeof status === "string" && status.length) bgServiceStatus = status;
+    scanAutoOn = !!on;
+    bgScanActive = scanAutoOn && !!serviceActive;
+    updateScanAutoUI();
+    if (!scanAutoOn) {
+      if (scanAutoTimer) { clearTimeout(scanAutoTimer); scanAutoTimer = null; }
+      nextScanAt = 0;
+      try { localStorage.setItem(LS_SCAN_AUTO, "0"); } catch (_) {}
+      refreshScanMeta();
+      return;
+    }
+    if (bgScanActive) {
+      if (scanAutoTimer) { clearTimeout(scanAutoTimer); scanAutoTimer = null; }
+      nextScanAt = 0;
+      refreshScanMeta();
+      return;
+    }
+    if (!scanRunning && !scanAutoTimer) rescheduleAutoFromNow();
+    refreshScanMeta();
+  };
+
+  // v2.0.8: 서비스 상시 알림 본문(예: "주기 1분 · 최근 16:05 · 포착 시 알림" / "장외 대기 중 …")을 메타 줄에도 반영
+  window.onServiceStatus = function(text) {
+    bgServiceStatus = String(text || "");
+    refreshScanMeta();
   };
 
   function updateScanAutoUI() {
@@ -3354,6 +3399,20 @@
       try { window.AndroidBridge.setScanInterval(Number(sec)); } catch (_) {}
     }
   }
+  // v2.0.8: 자동검색 ON/OFF와 백그라운드 감시 서비스(ScanForegroundService)를 함께 켜고 끈다.
+  //   반환값 true = 서비스가 백그라운드 스캔 루프를 돌리는 중 → WebView 자동검색 타이머를 멈춘다.
+  function bridgeSetBackgroundScan(on) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setBackgroundScan === "function") {
+      try { return !!window.AndroidBridge.setBackgroundScan(!!on); } catch (_) { return false; }
+    }
+    return false;
+  }
+  function bridgeIsBackgroundScanActive() {
+    if (window.AndroidBridge && typeof window.AndroidBridge.isBackgroundScanActive === "function") {
+      try { return !!window.AndroidBridge.isBackgroundScanActive(); } catch (_) { return false; }
+    }
+    return false;
+  }
 
   function setScanAuto(on, save) {
     scanAutoOn = !!on;
@@ -3361,8 +3420,18 @@
     if (save) {
       try { localStorage.setItem(LS_SCAN_AUTO, scanAutoOn ? "1" : "0"); } catch (_) {}
       bridgeSetScanAuto(scanAutoOn);
+      bgScanActive = bridgeSetBackgroundScan(scanAutoOn) && scanAutoOn;
+    } else if (!scanAutoOn) {
+      bgScanActive = false;
+    } else {
+      bgScanActive = bridgeIsBackgroundScanActive();
     }
     if (!scanAutoOn) {
+      if (scanAutoTimer) { clearTimeout(scanAutoTimer); scanAutoTimer = null; }
+      nextScanAt = 0;
+      refreshScanMeta();
+    } else if (bgScanActive) {
+      // 서비스가 루프를 단독으로 돌리므로 WebView 자동검색 타이머는 멈춘다(중복 스캔 방지)
       if (scanAutoTimer) { clearTimeout(scanAutoTimer); scanAutoTimer = null; }
       nextScanAt = 0;
       refreshScanMeta();
@@ -3379,6 +3448,37 @@
       bridgeSetScanInterval(scanIntervalSec);
     }
     if (scanAutoOn && !scanRunning) rescheduleAutoFromNow();
+  }
+
+  // v2.0.8: 배터리 제한 없음(배터리 최적화 예외) 설정 칩 — 삼성폰이 백그라운드 감시 서비스를 잠들지 않게
+  function updateBatteryUI() {
+    const btn = document.getElementById("battOptBtn");
+    if (!btn) return;
+    let ignoring = false;
+    if (window.AndroidBridge && typeof window.AndroidBridge.isIgnoringBatteryOptimizations === "function") {
+      try { ignoring = !!window.AndroidBridge.isIgnoringBatteryOptimizations(); } catch (_) { ignoring = false; }
+    }
+    btn.textContent = ignoring ? "🔋 배터리 제한 없음 ✓" : "🔋 배터리 제한 없음";
+    btn.classList.toggle("on", ignoring);
+    btn.setAttribute("aria-pressed", ignoring ? "true" : "false");
+  }
+  function fireBatterySettings() {
+    const btn = document.getElementById("battOptBtn");
+    let opened = false;
+    if (window.AndroidBridge && typeof window.AndroidBridge.openBatteryOptimizationSettings === "function") {
+      try { opened = window.AndroidBridge.openBatteryOptimizationSettings() !== false; } catch (_) { opened = false; }
+    }
+    if (opened) {
+      updateBatteryUI();
+      return true;
+    }
+    // 앱 밖(브라우저)·브리지 없음 → 오류 없이 라벨만 잠깐 안내
+    if (btn) {
+      btn.textContent = "폰 앱에서만 열려";
+      if (battTimer) clearTimeout(battTimer);
+      battTimer = setTimeout(() => { battTimer = null; updateBatteryUI(); }, 1500);
+    }
+    return false;
   }
 
   // ----- v1.8 자체 인터랙티브 캔들 차트 + '매매 존' 오버레이 (v1.6 차트 주기는 '네이버원본' 하위 탭으로 유지) -----
@@ -6980,6 +7080,28 @@
     openKisModal: openKisModal
   };
 
+  // v2.0.8: 백그라운드 검색기(ForegroundService) ↔ UI 동기화 API (스모크 테스트용)
+  window.__v208Api = {
+    getScanState: function() {
+      return {
+        scanAutoOn: scanAutoOn,
+        bgScanActive: bgScanActive,
+        bgServiceStatus: bgServiceStatus,
+        hasTimer: !!scanAutoTimer,
+        nextScanAt: nextScanAt,
+        scanRunning: scanRunning,
+        intervalSec: scanIntervalSec,
+        soundOn: soundOn
+      };
+    },
+    fireAutoScan: fireAutoScan,
+    fireBatterySettings: fireBatterySettings,
+    updateBatteryUI: updateBatteryUI,
+    setScanAuto: setScanAuto,
+    rescheduleAutoFromNow: rescheduleAutoFromNow,
+    bridgeSetBackgroundScan: bridgeSetBackgroundScan
+  };
+
   function initV20Kis() {
     refreshKisStatus();
     const wire = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
@@ -7180,6 +7302,7 @@
     if (document.visibilityState === "visible") {
       scheduleAuto();
       refreshScanMeta();
+      updateBatteryUI();
       if (scanAutoOn && !scanRunning && !scanAutoTimer) rescheduleAutoFromNow();
       scheduleSheetLive(); // v2.0.6: '실시간' ON이면 시트 열려 있을 때 자동 갱신 재개
       refresh();
@@ -7197,6 +7320,9 @@
   document.getElementById("scanAutoBtn").addEventListener("click", () => setScanAuto(!scanAutoOn, true));
   document.getElementById("soundBtn").addEventListener("click", () => setSound(!soundOn, true));
   document.getElementById("testNotifBtn").addEventListener("click", fireTestNotification);
+  const battBtnEl = document.getElementById("battOptBtn");
+  if (battBtnEl) battBtnEl.addEventListener("click", fireBatterySettings);
+  updateBatteryUI();
   document.querySelectorAll(".seg-btn[data-scan-sec]").forEach((b) => {
     b.addEventListener("click", () => setScanInterval(Number(b.getAttribute("data-scan-sec")), true));
   });
@@ -7221,6 +7347,8 @@
   updateScanIntervalUI();
   bridgeSetScanAuto(scanAutoOn);
   bridgeSetScanInterval(scanIntervalSec);
+  // v2.0.8: 자동검색 ON이면 백그라운드 감시 서비스도 함께 켠다(이미 켜져 있으면 유지). 서비스가 돌면 WebView 타이머는 멈춘다.
+  bgScanActive = bridgeSetBackgroundScan(scanAutoOn) && scanAutoOn;
 
   // v1.7 탭 초기화 · 이벤트
   let savedTab = "leading";
