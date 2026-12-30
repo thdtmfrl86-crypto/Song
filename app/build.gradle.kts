@@ -11,8 +11,8 @@ android {
         applicationId = "com.seulgi.leadingboard"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "2.0.2"
+        versionCode = 19
+        versionName = "2.0.3"
     }
 
     buildTypes {
