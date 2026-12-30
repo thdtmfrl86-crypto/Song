@@ -224,6 +224,16 @@ class MainActivity : AppCompatActivity() {
         // 아니면 백그라운드 스레드에서 네이버 공개 차트 API 를 조회해 window.onCandles(json) 로 돌려준다.
         @JavascriptInterface
         fun fetchCandles(code: String, tf: String) {
+            fetchCandlesInternal(code, tf, false)
+        }
+
+        // v2.0.6 차트 '↻' 새로고침 · '실시간' 5초 갱신: 캐시 TTL 을 건너뛰고 네이버에서 다시 받아 window.onCandles 로 돌려준다.
+        @JavascriptInterface
+        fun fetchCandlesFresh(code: String, tf: String) {
+            fetchCandlesInternal(code, tf, true)
+        }
+
+        private fun fetchCandlesInternal(code: String, tf: String, force: Boolean) {
             val c = code.trim()
             val t = when (tf.trim().lowercase(Locale.ROOT)) {
                 "week", "w" -> "week"
@@ -240,7 +250,7 @@ class MainActivity : AppCompatActivity() {
             val now = System.currentTimeMillis()
             val ttl = if (t == "min") CANDLE_MIN_CACHE_MS else CANDLE_DAY_CACHE_MS
             val cached = candleCache[key]
-            if (cached != null && now - cached.ts < ttl) {
+            if (!force && cached != null && now - cached.ts < ttl) {
                 postCandles(cached.json)
                 return
             }
@@ -271,6 +281,71 @@ class MainActivity : AppCompatActivity() {
                     })
                 } finally {
                     candleInFlight.remove(key)
+                }
+            }
+        }
+
+        // v2.0.6 차트 시트 '↻' 새로고침 · '실시간' 5초 갱신 전용 단일 종목 실시간 시세(현재가·등락률·시/고/저·전일종가·거래대금·세션).
+        // window.onSheetQuote(json) 로 돌려준다.
+        @JavascriptInterface
+        fun fetchSheetQuote(code: String) {
+            val c = code.trim()
+            if (c.isEmpty() || !c.matches(Regex("^[0-9A-Za-z]{6}$"))) {
+                postToJs("onSheetQuote", JSONObject().apply { put("code", c); put("error", "invalid code") })
+                return
+            }
+            executor.execute {
+                try {
+                    val rt = fetchJson("https://polling.finance.naver.com/api/realtime/domestic/stock/$c", 6000)
+                    val datas = rt.optJSONArray("datas") ?: JSONArray()
+                    val item = if (datas.length() > 0) datas.optJSONObject(0) else null
+                    var cp = if (item != null) parseLong(item.opt("closePrice"), 0L) else 0L
+                    if (item == null || cp <= 0L) {
+                        postToJs("onSheetQuote", JSONObject().apply { put("code", c); put("error", "empty") })
+                        return@execute
+                    }
+                    val op = parseLong(item.opt("openPrice"), cp)
+                    var hi = parseLong(item.opt("highPrice"), cp)
+                    var lo = parseLong(item.opt("lowPrice"), cp)
+                    var rate = parseDouble(item.opt("fluctuationsRatio"), 0.0)
+                    val diff = parseLong(item.opt("compareToPreviousClosePrice"), 0L)
+                    val prev = if (cp - diff > 0) cp - diff else cp
+                    val tvEok = parseTvEok(item.opt("accumulatedTradingValue"))
+                    var session = "KRX"
+                    val ov = item.optJSONObject("overMarketPriceInfo")
+                    if (ov != null) {
+                        val ovPrice = ov.opt("overPrice")
+                        val hasOverPrice = !(ovPrice == null || ovPrice == JSONObject.NULL ||
+                            (ovPrice is Number && ovPrice.toDouble() == 0.0) ||
+                            (ovPrice is String && ovPrice.isEmpty()))
+                        val tsType = optStr(ov, "tradingSessionType")
+                        if (hasOverPrice && (tsType == "AFTER_MARKET" || tsType == "PRE_MARKET")) {
+                            val ovCp = parseLong(ovPrice, cp)
+                            if (ovCp > 0) {
+                                cp = ovCp
+                                rate = parseDouble(ov.opt("fluctuationsRatio"), rate)
+                                hi = max(hi, cp)
+                                lo = if (lo > 0) min(lo, cp) else cp
+                                session = "NXT"
+                            }
+                        }
+                    }
+                    postToJs("onSheetQuote", JSONObject().apply {
+                        put("code", c)
+                        put("name", optStr(item, "stockName"))
+                        put("cp", cp)
+                        put("rate", round2(rate))
+                        put("op", op)
+                        put("hi", hi)
+                        put("lo", lo)
+                        put("prev", prev)
+                        put("tv_eok", tvEok)
+                        put("session", session)
+                    })
+                } catch (e: Exception) {
+                    postToJs("onSheetQuote", JSONObject().apply {
+                        put("code", c); put("error", e.message ?: e.javaClass.simpleName)
+                    })
                 }
             }
         }

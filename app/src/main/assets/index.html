@@ -740,6 +740,53 @@
   @media (prefers-color-scheme: dark) {
     .broker-chip { border-color: rgba(45, 212, 191, 0.7); background: rgba(45, 212, 191, 0.16); color: #5eead4; }
   }
+  /* v2.0.6 차트 툴바: 좁은 폰(320~412px)에서도 넘침 없이 줄바꿈 + 새로고침/실시간/확대·축소 미니 칩 */
+  .chart-tools { flex-wrap: wrap; row-gap: 4px; }
+  #shZoneToolBtns { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; row-gap: 5px; }
+  .tool-chip {
+    flex: 0 0 auto;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-sub);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .tool-chip:active { opacity: 0.7; }
+  .tool-chip[disabled] { opacity: 0.55; }
+  .refresh-chip { min-width: 28px; padding: 0 8px; font-size: 13px; line-height: 1; }
+  .refresh-chip.spinning { animation: chartRefreshSpin 0.8s linear infinite; }
+  @keyframes chartRefreshSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .live-chip.on {
+    border-color: rgba(239, 68, 68, 0.75);
+    background: rgba(239, 68, 68, 0.14);
+    color: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    .live-chip.on { border-color: rgba(248, 113, 113, 0.8); background: rgba(248, 113, 113, 0.18); color: #fca5a5; }
+  }
+  .zoom-group { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; }
+  .zoom-btn {
+    height: 24px;
+    min-width: 26px;
+    padding: 0 7px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-sub);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 900;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .zoom-btn:active { opacity: 0.7; }
+  .zoom-btn.zoom-reset { font-size: 10px; font-weight: 800; padding: 0 8px; }
   .ma-legend {
     display: inline-flex;
     align-items: center;
@@ -2207,6 +2254,13 @@
           <div class="chart-tool-btns" id="shZoneToolBtns">
             <button type="button" class="zone-chip on" id="shZoneToggle" aria-pressed="true">존 ON</button>
             <button type="button" class="broker-chip" id="shBrokerTop" aria-label="증권앱 이동 — 한국투자증권 앱 열기">증권앱 이동</button>
+            <button type="button" class="tool-chip refresh-chip" id="shChartRefresh" aria-label="차트 새로고침" title="차트 새로고침">↻</button>
+            <button type="button" class="tool-chip live-chip" id="shLiveToggle" aria-pressed="false" aria-label="실시간 5초 자동 새로고침">실시간</button>
+            <span class="zoom-group" id="shZoomBtns" role="group" aria-label="차트 확대·축소">
+              <button type="button" class="zoom-btn" id="shZoomOut" aria-label="차트 축소" title="차트 축소">−</button>
+              <button type="button" class="zoom-btn" id="shZoomIn" aria-label="차트 확대" title="차트 확대">+</button>
+              <button type="button" class="zoom-btn zoom-reset" id="shZoomReset" aria-label="차트 원위치" title="차트 원위치">원위치</button>
+            </span>
           </div>
           <span class="ma-legend">
             <i class="ma-dot" style="background:#facc15"></i>5
@@ -3310,6 +3364,24 @@
   let sheetCrossIdx = -1;  // 크로스헤어가 가리키는 표시 인덱스(0..n-1), -1 = 없음
   let sheetCrossY = -1;
 
+  // v2.0.6: 차트 확대/축소·좌우 이동(보이는 봉 창) + 새로고침/실시간 5초 갱신
+  let sheetView = { key: "", bars: 0, end: 0, total: 0 }; // key="code|tf" · bars=보이는 봉 수 · end=보이는 창의 끝(다음 인덱스, 1..total)
+  let sheetPinch = null;        // 두 손가락 핀치 시작 상태
+  let sheetPointer = null;      // 한 손가락 탭/드래그 상태
+  let sheetPanActive = false;   // 가로 드래그로 좌우 이동 잠금 중
+  let sheetLiveOn = false;      // '실시간' 5초 자동 갱신 토글 (기본 OFF)
+  let sheetLiveTimer = null;
+  let sheetQuoteReq = {};       // code -> 마지막 시세 요청 시각(ms) · 겹침 방지
+  let sheetRefreshBusy = false; // '↻' 새로고침 진행 중(스피닝)
+  let sheetRefreshTimer = null;
+
+  const ZONE_ZOOM_MIN_BARS = 15;      // 최대로 확대했을 때 보이는 최소 봉 수
+  const ZONE_ZOOM_FACTOR = 1.25;      // −/+ 버튼 한 번에 보이는 봉 수 배율
+  const ZONE_PAN_THRESHOLD_PX = 8;    // 탭(크로스헤어) vs 가로 드래그(이동) 구분 임계값
+  const SHEET_LIVE_MS = 5000;         // 실시간 자동 갱신 주기
+  const SHEET_CANDLE_BUSY_MS = 8000;  // 같은 요청이 진행 중이라고 보는 시간
+  const SHEET_REFRESH_SPIN_MS = 4000; // 응답이 없어도 스피닝을 끄는 시간
+
   const LS_ZONE_ON = "leadingboard.zoneOn";
   const CHART_MODES = ["zone_day", "zone_week", "zone_min", "naver"];
   const CHART_TF = { zone_day: "day", zone_week: "week", zone_min: "min" };
@@ -3828,6 +3900,160 @@
     fitTargetValue(document.getElementById("shTsStop"), stop, 15.5, 8.5);
   }
 
+  // ----- v2.0.6 차트 확대/축소·좌우 이동(보이는 봉 창) -----
+  function viewDefaultBars(tf, total) {
+    const base = ZONE_DISPLAY_BARS[tf] || 80;
+    if (!(total > 0)) return Math.max(1, base);
+    return Math.max(1, Math.min(total, base));
+  }
+  function viewMinBars(total) {
+    if (!(total > 0)) return 1;
+    return Math.max(1, Math.min(total, ZONE_ZOOM_MIN_BARS));
+  }
+  function ensureSheetView(model) {
+    const tf = (model && model.tf) ? model.tf : (CHART_TF[sheetChartMode] || "day");
+    const total = (model && model.bars) ? model.bars.length : 0;
+    const key = (sheetChartCode || "") + "|" + tf;
+    if (sheetView.key !== key) {
+      sheetView = { key: key, bars: viewDefaultBars(tf, total), end: total, total: total };
+    } else if (sheetView.total !== total) {
+      if (sheetView.end >= sheetView.total) sheetView.end = total; // 최신 봉을 보고 있었으면 새 봉 따라가기
+      sheetView.total = total;
+    }
+    if (total > 0) {
+      const minB = viewMinBars(total);
+      if (!(sheetView.bars > 0)) sheetView.bars = viewDefaultBars(tf, total);
+      if (sheetView.bars < minB) sheetView.bars = minB;
+      if (sheetView.bars > total) sheetView.bars = total;
+      if (!(sheetView.end > 0)) sheetView.end = total;
+      if (sheetView.end > total) sheetView.end = total;
+      if (sheetView.end < sheetView.bars) sheetView.end = sheetView.bars;
+    }
+    return sheetView;
+  }
+  function resetChartView() {
+    sheetView = { key: "", bars: 0, end: 0, total: 0 };
+    sheetPinch = null;
+    sheetPanActive = false;
+    sheetPointer = null;
+    sheetCrossIdx = -1;
+    sheetCrossY = -1;
+  }
+  function renderViewHud(model) {
+    if (!model || !model.ok || !model.bars) return;
+    const v = ensureSheetView(model);
+    const last = (v.end >= model.bars.length) ? -1 : (v.end - 1);
+    renderChartHud(model, last);
+  }
+  function clearChartCross() {
+    if (sheetCrossIdx === -1 && sheetCrossY === -1) return;
+    sheetCrossIdx = -1;
+    sheetCrossY = -1;
+    redrawZoneCanvas();
+    if (sheetChartModel) renderViewHud(sheetChartModel);
+  }
+  // dir > 0: 확대(보이는 봉 수 감소) · dir < 0: 축소(보이는 봉 수 증가). 오른쪽 끝(현재 위치)은 고정.
+  function zoomChartBy(dir) {
+    const model = sheetChartModel;
+    if (!model || !model.ok || !model.bars || sheetChartMode === "naver") return false;
+    const total = model.bars.length;
+    if (!(total > 0)) return false;
+    const v = ensureSheetView(model);
+    const minB = viewMinBars(total);
+    const oldCount = v.bars;
+    let nc = oldCount;
+    if (dir > 0) {
+      nc = Math.max(minB, Math.floor(oldCount / ZONE_ZOOM_FACTOR));
+      if (nc >= oldCount) nc = Math.max(minB, oldCount - 1);
+    } else {
+      nc = Math.min(total, Math.ceil(oldCount * ZONE_ZOOM_FACTOR));
+      if (nc <= oldCount) nc = Math.min(total, oldCount + 1);
+    }
+    if (nc === oldCount) return false;
+    v.bars = nc;
+    if (v.end < nc) v.end = nc;
+    if (v.end > total) v.end = total;
+    sheetCrossIdx = -1;
+    sheetCrossY = -1;
+    redrawZoneCanvas();
+    if (sheetChartModel) renderViewHud(sheetChartModel);
+    return true;
+  }
+  function resetZoomChart() {
+    const model = sheetChartModel;
+    if (!model || !model.ok || sheetChartMode === "naver") return false;
+    const total = model.bars.length;
+    const tf = model.tf || (CHART_TF[sheetChartMode] || "day");
+    const v = ensureSheetView(model);
+    v.bars = viewDefaultBars(tf, total);
+    v.end = total;
+    sheetCrossIdx = -1;
+    sheetCrossY = -1;
+    redrawZoneCanvas();
+    if (sheetChartModel) renderViewHud(sheetChartModel);
+    return true;
+  }
+  // 핀치: 두 손가락 거리 비율로 보이는 봉 수 조절 (가운데 지점의 봉을 기준으로 고정)
+  function chartPinchMetrics(touches) {
+    const canvas = document.getElementById("shZoneCanvas");
+    if (!canvas || !sheetChartGeom || !touches || touches.length < 2) return null;
+    if (typeof canvas.getBoundingClientRect !== "function") return null;
+    const rect = canvas.getBoundingClientRect();
+    const x0 = touches[0].clientX - rect.left, y0 = touches[0].clientY - rect.top;
+    const x1 = touches[1].clientX - rect.left, y1 = touches[1].clientY - rect.top;
+    const dx = x1 - x0, dy = y1 - y0;
+    return { dist: Math.sqrt(dx * dx + dy * dy), midX: (x0 + x1) / 2 };
+  }
+  function chartTouchStart(e) {
+    if (!e || !e.touches || e.touches.length < 2) return;
+    const model = sheetChartModel;
+    if (!model || !model.ok || sheetChartMode === "naver" || !sheetChartGeom) return;
+    const pm = chartPinchMetrics(e.touches);
+    if (!pm) return;
+    const v = ensureSheetView(model);
+    const geo = sheetChartGeom;
+    let frac = (pm.midX - geo.PAD_L) / geo.plotW;
+    if (!(frac >= 0)) frac = 0;
+    if (frac > 1) frac = 1;
+    sheetPinch = {
+      dist0: Math.max(1, pm.dist),
+      bars0: v.bars,
+      frac: frac,
+      anchorPos: geo.start + frac * geo.n - 0.5,
+    };
+    sheetPanActive = false;
+    sheetPointer = null;
+    window.__zoneDragging = false;
+    clearChartCross();
+    if (e.preventDefault) e.preventDefault();
+  }
+  function chartTouchMove(e) {
+    if (!sheetPinch) return;
+    if (!e || !e.touches || e.touches.length < 2) return;
+    if (e.preventDefault) e.preventDefault();
+    const model = sheetChartModel;
+    if (!model || !model.ok || !model.bars) return;
+    const pm = chartPinchMetrics(e.touches);
+    if (!pm) return;
+    const total = model.bars.length;
+    const v = ensureSheetView(model);
+    const ratio = sheetPinch.dist0 / Math.max(1, pm.dist); // 손가락을 벌리면(거리↑) 확대(보이는 봉 수↓)
+    let nc = Math.round(sheetPinch.bars0 * ratio);
+    const minB = viewMinBars(total);
+    if (nc < minB) nc = minB;
+    if (nc > total) nc = total;
+    if (nc === v.bars) return;
+    v.bars = nc;
+    let start = Math.round(sheetPinch.anchorPos + 0.5 - sheetPinch.frac * nc);
+    if (start < 0) start = 0;
+    if (start > total - nc) start = total - nc;
+    v.end = start + nc;
+    redrawZoneCanvas();
+  }
+  function chartTouchEnd(e) {
+    if (!e || !e.touches || e.touches.length < 2) sheetPinch = null;
+  }
+
   // Canvas 캔들 차트 (devicePixelRatio 대응 · 다크 고대비) — 반환값은 터치 크로스헤어용 좌표 정보
   function drawZoneCanvas(model, opts) {
     const canvas = document.getElementById("shZoneCanvas");
@@ -3846,10 +4072,12 @@
     const all = model && model.bars ? model.bars : [];
     const total = all.length;
     if (!total) return null;
-    const dispMax = ZONE_DISPLAY_BARS[model.tf] || 80;
-    const start = Math.max(0, total - dispMax);
-    const n = total - start;
-    const bars = all.slice(start);
+    // v2.0.6: 보이는 창(확대/축소·좌우 이동) — 기본은 일·주봉 최근 80봉, 분봉 전체 120봉
+    const view = ensureSheetView(model);
+    const n = Math.min(view.bars, total);
+    const end = Math.max(n, Math.min(total, view.end));
+    const start = end - n;
+    const bars = all.slice(start, end);
 
     const PAD_L = 6, PAD_R = 54, PAD_T = 8, PAD_B = 18;
     const plotW = cssW - PAD_L - PAD_R;
@@ -4085,7 +4313,7 @@
       const sigs = model.signals || [];
       for (let s = 0; s < sigs.length; s++) {
         const sg = sigs[s];
-        if (sg.i < start || sg.i >= total) continue;
+        if (sg.i < start || sg.i >= end) continue;
         const di = sg.i - start;
         const x = xOf(di);
         const yy = yOf(Number(all[sg.i].l)) + 5;
@@ -4157,7 +4385,7 @@
     }
 
     return {
-      start: start, n: n, PAD_L: PAD_L, PAD_R: PAD_R, plotW: plotW, priceTop: priceTop,
+      start: start, end: end, n: n, PAD_L: PAD_L, PAD_R: PAD_R, plotW: plotW, priceTop: priceTop,
       priceBottom: priceBottom, priceH: priceH, volTop: volTop, volBottom: volBottom,
       pMin: pMin, pMax: pMax, pSpan: pSpan, cssW: cssW, cssH: cssH, barW: barW, bodyW: bodyW
     };
@@ -4240,7 +4468,10 @@
 
   function setChartMode(mode) {
     if (CHART_MODES.indexOf(mode) < 0) mode = "zone_day";
+    const prevMode = sheetChartMode;
     sheetChartMode = mode;
+    // v2.0.6: 주기(일봉↔주봉↔분봉)나 모드가 바뀌면 보이는 창(확대/이동)을 기본으로 되돌린다
+    if (mode !== prevMode) resetChartView();
     sheetCrossIdx = -1;
     sheetCrossY = -1;
     updateChartModeUI();
@@ -4252,6 +4483,7 @@
     if (zoneWrap) zoneWrap.hidden = isNaver;
     if (naverWrap) naverWrap.hidden = !isNaver;
     if (isNaver) {
+      stopSheetLiveTimer(); // v2.0.6: 네이버원본에서는 실시간 갱신 정지
       const radar = document.getElementById("shRadarBar"); if (radar) { radar.hidden = true; radar.innerHTML = ""; }
       const hud = document.getElementById("shChartHud"); if (hud) { hud.hidden = true; hud.innerHTML = ""; }
       sheetChartModel = null; sheetChartGeom = null;
@@ -4260,6 +4492,7 @@
       return;
     }
     renderZoneChart();
+    scheduleSheetLive(); // v2.0.6: '실시간' ON이면 자동 갱신 재개
   }
 
   function setZoneOn(on, save) {
@@ -4300,6 +4533,150 @@
     renderChartHud(sheetChartModel, geo.start + di);
   }
 
+  // ----- v2.0.6 '↻' 수동 새로고침 · '실시간' 5초 자동 갱신 -----
+  function sheetCandleKey(code, tf) { return (code || "") + "|" + (tf || "day"); }
+  function isSheetCandleBusy(key) {
+    const t = sheetCandleReq[key] || 0;
+    return t > 0 && (Date.now() - t) < SHEET_CANDLE_BUSY_MS;
+  }
+  function isSheetQuoteBusy(code) {
+    if (!code) return false;
+    const t = sheetQuoteReq[code] || 0;
+    return t > 0 && (Date.now() - t) < SHEET_CANDLE_BUSY_MS;
+  }
+  // 캐시 TTL을 건너뛰고 새 캔들 요청 (Kotlin fetchCandlesFresh 우선, 없으면 fetchCandles)
+  function requestSheetCandlesForce(code, tf) {
+    if (!code) return false;
+    const key = sheetCandleKey(code, tf);
+    const br = window.AndroidBridge;
+    const fresh = !!(br && typeof br.fetchCandlesFresh === "function");
+    const plain = !!(br && typeof br.fetchCandles === "function");
+    if (!fresh && !plain) return false;
+    sheetCandleReq[key] = Date.now();
+    try {
+      if (fresh) br.fetchCandlesFresh(code, tf);
+      else br.fetchCandles(code, tf);
+      return true;
+    } catch (_) {
+      sheetCandleReq[key] = 0;
+      return false;
+    }
+  }
+  function requestSheetQuote(code) {
+    if (!code) return false;
+    const br = window.AndroidBridge;
+    if (!(br && typeof br.fetchSheetQuote === "function")) return false;
+    sheetQuoteReq[code] = Date.now();
+    try { br.fetchSheetQuote(code); return true; }
+    catch (_) { sheetQuoteReq[code] = 0; return false; }
+  }
+  function setSheetRefreshBusy(on) {
+    sheetRefreshBusy = !!on;
+    const btn = document.getElementById("shChartRefresh");
+    if (!btn) return;
+    btn.classList.toggle("spinning", sheetRefreshBusy);
+    btn.disabled = sheetRefreshBusy;
+    if (sheetRefreshBusy) btn.setAttribute("disabled", "disabled");
+    else if (typeof btn.removeAttribute === "function") btn.removeAttribute("disabled");
+    else btn.setAttribute("disabled", "");
+    btn.setAttribute("aria-busy", sheetRefreshBusy ? "true" : "false");
+    btn.setAttribute("aria-label", sheetRefreshBusy ? "차트 새로고침 중" : "차트 새로고침");
+  }
+  function finishSheetRefresh() {
+    if (sheetRefreshTimer) { clearTimeout(sheetRefreshTimer); sheetRefreshTimer = null; }
+    if (sheetRefreshBusy) setSheetRefreshBusy(false);
+  }
+  function manualRefreshChart() {
+    if (!sheetChartCode) return false;
+    setSheetRefreshBusy(true);
+    if (sheetRefreshTimer) { clearTimeout(sheetRefreshTimer); sheetRefreshTimer = null; }
+    sheetRefreshTimer = setTimeout(() => { sheetRefreshTimer = null; setSheetRefreshBusy(false); }, SHEET_REFRESH_SPIN_MS);
+    if (sheetChartMode === "naver") {
+      loadSheetChart(sheetNaverType || "day_candle");
+      return true;
+    }
+    const tf = CHART_TF[sheetChartMode] || "day";
+    const key = sheetCandleKey(sheetChartCode, tf);
+    if (!isSheetCandleBusy(key)) requestSheetCandlesForce(sheetChartCode, tf);
+    if (!isSheetQuoteBusy(sheetChartCode)) requestSheetQuote(sheetChartCode);
+    return true;
+  }
+  function updateSheetLiveUI() {
+    const btn = document.getElementById("shLiveToggle");
+    if (!btn) return;
+    btn.classList.toggle("on", sheetLiveOn);
+    btn.setAttribute("aria-pressed", sheetLiveOn ? "true" : "false");
+    btn.textContent = sheetLiveOn ? "● 실시간" : "실시간";
+  }
+  function isSheetOpen() {
+    const bd = document.getElementById("backdrop");
+    return !!(bd && bd.classList && bd.classList.contains("open"));
+  }
+  function sheetLiveActive() {
+    return !!sheetLiveOn && sheetChartMode !== "naver" && !!sheetChartCode &&
+      isSheetOpen() && document.visibilityState !== "hidden";
+  }
+  function stopSheetLiveTimer() {
+    if (sheetLiveTimer) { clearInterval(sheetLiveTimer); sheetLiveTimer = null; }
+  }
+  function scheduleSheetLive() {
+    stopSheetLiveTimer();
+    if (!sheetLiveActive()) return false;
+    sheetLiveTimer = setInterval(sheetLiveTick, SHEET_LIVE_MS);
+    return true;
+  }
+  // 5초마다: 같은 요청이 진행 중이면 건너뛰어 요청이 겹치지 않게 한다
+  function sheetLiveTick() {
+    if (!sheetLiveActive()) { stopSheetLiveTimer(); return false; }
+    if (sheetRefreshBusy) return false;
+    const code = sheetChartCode;
+    const tf = CHART_TF[sheetChartMode] || "day";
+    const key = sheetCandleKey(code, tf);
+    let did = false;
+    if (!isSheetCandleBusy(key)) did = requestSheetCandlesForce(code, tf) || did;
+    if (!isSheetQuoteBusy(code)) did = requestSheetQuote(code) || did;
+    return did;
+  }
+  function setSheetLive(on) {
+    sheetLiveOn = !!on;
+    updateSheetLiveUI();
+    scheduleSheetLive();
+    return sheetLiveOn;
+  }
+  function closeSheet() {
+    stopSheetLiveTimer();
+    sheetPinch = null;
+    sheetPointer = null;
+    sheetPanActive = false;
+    window.__zoneDragging = false;
+    const bd = document.getElementById("backdrop");
+    if (bd && bd.classList) bd.classList.remove("open");
+  }
+  // 실시간 시세 응답(단일 종목) — 바텀시트 현재가·등락률·현재가 칸·타점 요약 기준가 갱신
+  function updateSheetQuoteUi(d) {
+    if (!d) return;
+    const cp = Number(d.cp) || 0;
+    if (!(cp > 0)) return;
+    const rate = Number(d.rate) || 0;
+    const rateEl = document.getElementById("shRate");
+    if (rateEl) {
+      rateEl.textContent = (rate >= 29.5 ? "↑" : "") + fmtPct(rate);
+      rateEl.style.color = rate >= 0 ? "var(--up)" : "var(--down)";
+    }
+    const cpEl = document.getElementById("shKvCp");
+    if (cpEl) cpEl.textContent = fmt(cp) + "원";
+    const opEl = document.getElementById("shKvOp");
+    if (opEl && Number(d.op) > 0) opEl.textContent = fmt(Number(d.op)) + "원";
+    const tvEl = document.getElementById("shKvTv");
+    if (tvEl && Number(d.tv_eok) > 0) tvEl.textContent = fmt(Number(d.tv_eok)) + "억";
+    const prevEl = document.getElementById("shKvPrev");
+    if (prevEl && Number(d.prev) > 0) prevEl.textContent = fmt(Number(d.prev)) + "원";
+    const hiEl = document.getElementById("shKvHi");
+    if (hiEl && Number(d.hi) > 0) hiEl.textContent = fmt(Number(d.hi)) + "원";
+    const loEl = document.getElementById("shKvLo");
+    if (loEl && Number(d.lo) > 0) loEl.textContent = fmt(Number(d.lo)) + "원";
+  }
+
   // Called from MainActivity via webView.evaluateJavascript("window.onCandles(...)")
   window.onCandles = function(payload) {
     let d = null;
@@ -4315,8 +4692,26 @@
       error: bars.length ? "" : String(d.error || "empty")
     };
     if (code === sheetChartCode && CHART_TF[sheetChartMode] === tf) {
-      renderZoneChart();
+      renderZoneChart(); // 같은 종목·주기면 ensureSheetView가 확대/이동 상태를 유지한다
+      finishSheetRefresh();
     }
+  };
+
+  // Called from MainActivity via webView.evaluateJavascript("window.onSheetQuote(...)")
+  window.onSheetQuote = function(payload) {
+    let d = null;
+    try { d = typeof payload === "string" ? JSON.parse(payload) : payload; } catch (_) { d = null; }
+    if (!d || !d.code) return;
+    const code = String(d.code);
+    sheetQuoteReq[code] = 0;
+    if (code !== sheetChartCode) return;
+    if (d.error) return;
+    const cp = Number(d.cp) || 0;
+    if (!(cp > 0)) return;
+    sheetStockCp = cp;
+    updateSheetQuoteUi(d);
+    if (sheetChartModel && sheetChartModel.ok && sheetChartMode !== "naver") renderTargetSummary(sheetChartModel);
+    finishSheetRefresh();
   };
 
   window.__zoneApi = {
@@ -4331,7 +4726,18 @@
     fmtTargetPct: fmtTargetPct,
     vwapBadgeInfo: vwapBadgeInfo,
     getModel: function() { return sheetChartModel; },
-    getState: function() { return { mode: sheetChartMode, naverType: sheetNaverType, zoneOn: sheetZoneOn, crossIdx: sheetCrossIdx, geom: sheetChartGeom }; }
+    getState: function() { return { mode: sheetChartMode, naverType: sheetNaverType, zoneOn: sheetZoneOn, crossIdx: sheetCrossIdx, geom: sheetChartGeom, view: { key: sheetView.key, bars: sheetView.bars, end: sheetView.end, total: sheetView.total } }; },
+    getView: function() { return { key: sheetView.key, bars: sheetView.bars, end: sheetView.end, total: sheetView.total, start: sheetChartGeom ? sheetChartGeom.start : 0, n: sheetChartGeom ? sheetChartGeom.n : 0, endIdx: sheetChartGeom ? sheetChartGeom.end : 0 }; },
+    viewDefaultBars: viewDefaultBars,
+    viewMinBars: viewMinBars,
+    zoomIn: function() { return zoomChartBy(1); },
+    zoomOut: function() { return zoomChartBy(-1); },
+    resetZoom: function() { return resetZoomChart(); },
+    manualRefresh: manualRefreshChart,
+    setLive: setSheetLive,
+    liveTick: sheetLiveTick,
+    closeSheet: closeSheet,
+    getLiveState: function() { return { on: sheetLiveOn, timer: !!sheetLiveTimer, timerId: sheetLiveTimer, refreshBusy: !!sheetRefreshBusy, candleBusy: isSheetCandleBusy(sheetCandleKey(sheetChartCode, CHART_TF[sheetChartMode] || "day")), quoteBusy: isSheetQuoteBusy(sheetChartCode) }; }
   };
 
   // 초기 상태 (존 토글 기본 ON — 사용자가 끈 경우만 localStorage 값 존중)
@@ -4569,12 +4975,12 @@
       <div class="kv"><div class="kv-k">최초 포착</div><div class="kv-v">${escHtml(s.firstSeen || "-")}</div></div>`;
     } else {
       gridHtml += `
-      <div class="kv"><div class="kv-k">현재가 (${s.session || "KRX"})</div><div class="kv-v">${fmt(s.cp)}원</div></div>
-      <div class="kv"><div class="kv-k">거래대금</div><div class="kv-v">${s.tv_eok > 0 ? fmt(s.tv_eok) + "억" : "-"}</div></div>
-      <div class="kv"><div class="kv-k">시가</div><div class="kv-v">${fmt(s.op)}원</div></div>
-      <div class="kv"><div class="kv-k">전일종가</div><div class="kv-v">${fmt(s.prev)}원</div></div>
-      <div class="kv"><div class="kv-k">고가</div><div class="kv-v" style="color:var(--up)">${fmt(s.hi)}원</div></div>
-      <div class="kv"><div class="kv-k">저가</div><div class="kv-v" style="color:var(--down)">${fmt(s.lo)}원</div></div>`;
+      <div class="kv"><div class="kv-k">현재가 (${s.session || "KRX"})</div><div class="kv-v" id="shKvCp">${fmt(s.cp)}원</div></div>
+      <div class="kv"><div class="kv-k">거래대금</div><div class="kv-v" id="shKvTv">${s.tv_eok > 0 ? fmt(s.tv_eok) + "억" : "-"}</div></div>
+      <div class="kv"><div class="kv-k">시가</div><div class="kv-v" id="shKvOp">${fmt(s.op)}원</div></div>
+      <div class="kv"><div class="kv-k">전일종가</div><div class="kv-v" id="shKvPrev">${fmt(s.prev)}원</div></div>
+      <div class="kv"><div class="kv-k">고가</div><div class="kv-v" id="shKvHi" style="color:var(--up)">${fmt(s.hi)}원</div></div>
+      <div class="kv"><div class="kv-k">저가</div><div class="kv-v" id="shKvLo" style="color:var(--down)">${fmt(s.lo)}원</div></div>`;
       if (s.firstSeen) {
         gridHtml += `<div class="kv" style="grid-column:1/-1"><div class="kv-k">최초 포착</div><div class="kv-v">${escHtml(s.firstSeen)}</div></div>`;
       }
@@ -4615,16 +5021,17 @@
 
     document.getElementById("shNaver").href = `https://m.stock.naver.com/domestic/stock/${encodeURIComponent(s.code)}/total`;
     document.getElementById("backdrop").classList.add("open");
+    resetChartView(); // v2.0.6: 종목을 새로 열면 확대/이동 초기화
     setChartMode("zone_day"); // 열면 기본은 존차트(일봉) — 시트가 보이게 된 뒤 캔버스 폭을 재서 그린다
   }
 
   document.getElementById("shClose").addEventListener("click", () => {
-    document.getElementById("backdrop").classList.remove("open");
+    closeSheet();
   });
   // v2.0.3 차트(종목 상세) 창 상단 ✕ 닫기 버튼
   const shCloseXEl = document.getElementById("shCloseX");
   if (shCloseXEl) shCloseXEl.addEventListener("click", () => {
-    document.getElementById("backdrop").classList.remove("open");
+    closeSheet();
   });
   // v1.7.1 뉴스 · 공시 필터 칩 (전체 | 뉴스 | 공시)
   document.querySelectorAll(".sn-filter[data-sn-filter]").forEach((b) => {
@@ -4662,19 +5069,77 @@
   const shZoneCanvasEl = document.getElementById("shZoneCanvas");
   if (shZoneCanvasEl && shZoneCanvasEl.addEventListener) {
     shZoneCanvasEl.addEventListener("pointerdown", (e) => {
+      if (sheetPinch) return; // 두 손가락 핀치 중에는 한 손가락 처리 무시
       try { if (shZoneCanvasEl.setPointerCapture && e.pointerId != null) shZoneCanvasEl.setPointerCapture(e.pointerId); } catch (_) {}
       window.__zoneDragging = true;
+      sheetPanActive = false;
+      sheetPointer = {
+        id: e.pointerId,
+        x0: Number(e.clientX) || 0,
+        y0: Number(e.clientY) || 0,
+        end0: 0,
+        barW: 1,
+        touch: e.pointerType === "touch",
+        mode: "", // "" | "pan" | "scrub"
+      };
       chartPointerMove(e.clientX, e.clientY);
       if (e.preventDefault) e.preventDefault();
     });
     shZoneCanvasEl.addEventListener("pointermove", (e) => {
-      if (!window.__zoneDragging) return;
+      if (!window.__zoneDragging || sheetPinch) return;
+      const p = sheetPointer;
+      if (p && p.touch && sheetChartGeom && sheetChartModel && sheetChartModel.ok) {
+        const dx = (Number(e.clientX) || 0) - p.x0;
+        const dy = (Number(e.clientY) || 0) - p.y0;
+        if (!p.mode) {
+          const adx = Math.abs(dx), ady = Math.abs(dy);
+          if (adx > ZONE_PAN_THRESHOLD_PX || ady > ZONE_PAN_THRESHOLD_PX) {
+            const v0 = ensureSheetView(sheetChartModel);
+            const total0 = sheetChartModel.bars.length;
+            // 가로로 먼저 움직였고 더 볼 봉이 있으면 좌우 이동 잠금, 아니면 크로스헤어 스크럽
+            if (adx > ZONE_PAN_THRESHOLD_PX && adx >= ady && v0.bars < total0) {
+              p.mode = "pan";
+              sheetPanActive = true;
+              p.end0 = v0.end;
+              p.barW = Math.max(1, sheetChartGeom.plotW / Math.max(1, sheetChartGeom.n));
+              sheetCrossIdx = -1;
+              sheetCrossY = -1;
+            } else {
+              p.mode = "scrub";
+            }
+          }
+        }
+        if (p.mode === "pan") {
+          const v = ensureSheetView(sheetChartModel);
+          const total = sheetChartModel.bars.length;
+          const shift = Math.round((p.x0 - (Number(e.clientX) || 0)) / p.barW);
+          let end = p.end0 + shift;
+          if (end > total) end = total;
+          if (end < v.bars) end = v.bars;
+          if (end !== v.end) {
+            v.end = end;
+            redrawZoneCanvas();
+            renderViewHud(sheetChartModel);
+          }
+          if (e.preventDefault) e.preventDefault();
+          return;
+        }
+      }
       chartPointerMove(e.clientX, e.clientY);
       if (e.preventDefault) e.preventDefault();
     });
-    const stopZoneDrag = () => { window.__zoneDragging = false; };
+    const stopZoneDrag = () => {
+      window.__zoneDragging = false;
+      sheetPanActive = false;
+      sheetPointer = null;
+    };
     shZoneCanvasEl.addEventListener("pointerup", stopZoneDrag);
     shZoneCanvasEl.addEventListener("pointercancel", stopZoneDrag);
+    // v2.0.6 두 손가락 핀치 확대/축소
+    shZoneCanvasEl.addEventListener("touchstart", chartTouchStart, { passive: false });
+    shZoneCanvasEl.addEventListener("touchmove", chartTouchMove, { passive: false });
+    shZoneCanvasEl.addEventListener("touchend", chartTouchEnd, { passive: false });
+    shZoneCanvasEl.addEventListener("touchcancel", chartTouchEnd, { passive: false });
   }
   // v2.0.4: 하단 '한국투자증권 열기'와 차트 상단 '증권앱 이동'이 같은 이 함수를 쓴다
   function launchKoreaInvest(btn, failMsg) {
@@ -4693,8 +5158,20 @@
   if (shKoreaInvestEl) shKoreaInvestEl.addEventListener("click", () => launchKoreaInvest(shKoreaInvestEl, "한투 앱은 폰 앱에서만 열려"));
   const shBrokerTopEl = document.getElementById("shBrokerTop");
   if (shBrokerTopEl) shBrokerTopEl.addEventListener("click", () => launchKoreaInvest(shBrokerTopEl));
+  // v2.0.6 차트 툴바: ↻ 새로고침 · 실시간(5초) 토글 · −/+ / 원위치
+  const shChartRefreshEl = document.getElementById("shChartRefresh");
+  if (shChartRefreshEl) shChartRefreshEl.addEventListener("click", () => manualRefreshChart());
+  const shLiveToggleEl = document.getElementById("shLiveToggle");
+  if (shLiveToggleEl) shLiveToggleEl.addEventListener("click", () => setSheetLive(!sheetLiveOn));
+  const shZoomInEl = document.getElementById("shZoomIn");
+  if (shZoomInEl) shZoomInEl.addEventListener("click", () => zoomChartBy(1));
+  const shZoomOutEl = document.getElementById("shZoomOut");
+  if (shZoomOutEl) shZoomOutEl.addEventListener("click", () => zoomChartBy(-1));
+  const shZoomResetEl = document.getElementById("shZoomReset");
+  if (shZoomResetEl) shZoomResetEl.addEventListener("click", () => resetZoomChart());
+  updateSheetLiveUI();
   document.getElementById("backdrop").addEventListener("click", (e) => {
-    if (e.target.id === "backdrop") e.target.classList.remove("open");
+    if (e.target.id === "backdrop") closeSheet();
   });
 
   // =====================================================================
@@ -6388,9 +6865,11 @@
       scheduleAuto();
       refreshScanMeta();
       if (scanAutoOn && !scanRunning && !scanAutoTimer) rescheduleAutoFromNow();
+      scheduleSheetLive(); // v2.0.6: '실시간' ON이면 시트 열려 있을 때 자동 갱신 재개
       refresh();
     } else {
       clearAuto(); // pause auto refresh while hidden
+      stopSheetLiveTimer(); // v2.0.6: 화면이 가려지면 차트 실시간 갱신 정지
     }
   });
 
