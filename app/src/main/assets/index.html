@@ -1650,10 +1650,14 @@
     border: 1px solid transparent;
     white-space: nowrap;
   }
-  .hm-badge.target { background: rgba(245, 158, 11, 0.16); color: #b45309; border-color: #f59e0b; }
+  /* v2.0.5: 🎯 목표 도달 뱃지는 글씨가 사라지지 않게 단색 고대비(라이트 진한 갈색 / 다크 밝은 크림) — 무지개는 목표가·수익률 글씨에만 */
+  .hm-badge.target { background: rgba(245, 158, 11, 0.24); color: #78350f; border-color: #f59e0b; }
   .hm-badge.stop { background: var(--up-bg); color: var(--up); border-color: var(--up); }
   .hm-badge.watch { background: var(--surface-sub); color: var(--muted); border-color: var(--line-strong); }
   .hm-badge.excl { background: var(--surface-sub); color: var(--muted); border-color: var(--line-strong); }
+  @media (prefers-color-scheme: dark) {
+    .hm-badge.target { background: rgba(245, 158, 11, 0.30); color: #fef3c7; border-color: #fbbf24; }
+  }
   .hm-price { flex-shrink: 0; margin-left: auto; font-size: var(--rate-fs); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .hm-price.up { color: var(--up); }
   .hm-price.down { color: var(--down); }
@@ -3425,17 +3429,33 @@
       }
     }
 
-    // 손절 참고선: 직전 스윙 저점(최근 5봉, 마지막 봉 제외) 또는 당일 시가 중 낮은 쪽
+    // 손절 참고선 (v2.0.5): 종가(c) 아래에서 가장 가까운 지지선 — 당일 시가 · 전일 저가 · 5일선 중 가장 높은 후보
+    // 종가 아래 후보가 하나도 없으면(갭 하락 등) 일봉은 전일 저가 → 당일 시가 → 5봉 스윙 저점, 주봉·분봉은 최근 3봉 스윙 저점 순으로 대체
     let swingLow = Infinity;
     for (let k = Math.max(0, i - 5); k < i; k++) {
       const l = Number(arr[k].l);
       if (l > 0 && l < swingLow) swingLow = l;
     }
+    let swingLow3 = Infinity;
+    for (let k = Math.max(0, i - 3); k < i; k++) {
+      const l = Number(arr[k].l);
+      if (l > 0 && l < swingLow3) swingLow3 = l;
+    }
     const todayOpen = Number(last.o);
-    if (isFinite(swingLow) && swingLow > 0) {
-      model.stopRef = todayOpen > 0 ? Math.min(swingLow, todayOpen) : swingLow;
-    } else if (todayOpen > 0) {
-      model.stopRef = todayOpen;
+    const prevLow = i >= 1 ? Number(arr[i - 1].l) : NaN;
+    const ma5Now = (m5 != null && isFinite(m5)) ? Number(m5) : NaN;
+    const stopCandidates = [todayOpen, prevLow, ma5Now].filter((v) => isFinite(v) && v > 0 && v < close);
+    if (stopCandidates.length > 0) {
+      model.stopRef = Math.max.apply(null, stopCandidates);
+    } else if (kind === "day") {
+      if (isFinite(prevLow) && prevLow > 0) model.stopRef = prevLow;
+      else if (todayOpen > 0) model.stopRef = todayOpen;
+      else if (isFinite(swingLow) && swingLow > 0) model.stopRef = swingLow;
+    } else {
+      if (isFinite(swingLow3) && swingLow3 > 0) model.stopRef = swingLow3;
+      else if (isFinite(swingLow) && swingLow > 0) model.stopRef = swingLow;
+      else if (isFinite(prevLow) && prevLow > 0) model.stopRef = prevLow;
+      else if (todayOpen > 0) model.stopRef = todayOpen;
     }
 
     // 돌파 신호 ▲ (일봉): 종가 > 직전 10일 고가 · 거래량 ≥ 직전 20일 평균×1.8 · 양봉
@@ -4051,7 +4071,7 @@
         ctx.setLineDash([]);
         chipLabel("전고점 " + fmtPrice(model.prevHigh), PAD_L + 4, placeLabelY(y, false), "#fca5a5", "left");
       }
-      // 손절 참고선 (직전 스윙 저점 또는 당일 시가) 파란 점선
+      // 손절 참고선 (종가 아래 당일 시가·전일 저가·5일선 중 가장 가까운 지지선) 파란 점선
       if (model.stopRef != null) {
         const y = yOf(model.stopRef);
         ctx.strokeStyle = "rgba(96,165,250,0.95)";
@@ -4911,7 +4931,8 @@
     cd.className = "hm-code";
     cd.textContent = h.code;
     const badge = document.createElement("span");
-    badge.className = "hm-badge " + st.cls + (st.key === "target" ? " rainbow-text" : (st.key === "stop" ? " red-blink-text" : ""));
+    // v2.0.5: 목표 도달 뱃지에는 rainbow-text(투명 글씨)를 붙이지 않는다 — 무지개는 목표가·수익률 글씨에만
+    badge.className = "hm-badge " + st.cls + (st.key === "stop" ? " red-blink-text" : "");
     badge.textContent = st.text;
     top.append(nm, cd, badge);
     if (m.feeOn) {
@@ -4921,12 +4942,7 @@
       feeBadge.textContent = "세후";
       top.appendChild(feeBadge);
     }
-    if (h.exclude) {
-      const ex = document.createElement("span");
-      ex.className = "hm-badge excl";
-      ex.textContent = "합계 제외";
-      top.appendChild(ex);
-    }
+    // v2.0.5: 합계 제외 뱃지는 아래 합계 토글 버튼 하나만 표시(중복 뱃지 제거)
     const sumBtn = document.createElement("button");
     sumBtn.type = "button";
     sumBtn.className = "hm-sum-toggle" + (h.exclude ? "" : " on");
