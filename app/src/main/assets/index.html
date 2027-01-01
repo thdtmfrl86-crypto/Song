@@ -1304,6 +1304,7 @@
   .badge.again { background: var(--up-bg); color: var(--up); border-color: var(--up); }
   .badge.b-breakout { background: var(--teal-head); color: var(--teal-text); border-color: var(--teal-border); }
   .badge.b-strong { background: var(--ind-head); color: var(--ind-text); border-color: var(--ind-border); }
+  .badge.b-signal { background: rgba(255, 179, 0, 0.16); color: #ffd166; border-color: rgba(255, 193, 7, 0.55); }
   .badge.b-align { background: var(--down-bg); color: var(--down); border-color: var(--down); }
 
   /* ---------------- v1.7 시장 바 · 탭 · 신호등 · 일별 기록 ---------------- */
@@ -2908,11 +2909,13 @@
   const FORMULA_BADGE = {
     "세력_돌파": ["돌파", "b-breakout"],
     "초강세업글_돌파": ["초강세", "b-strong"],
+    "초강세 시그널": ["시그널", "b-signal"],
     "정배열_이격": ["정배열", "b-align"],
   };
   const SCAN_SECTIONS = [
     { key: "세력_돌파", desc: "시총 2,000억↑ · 등락 5~15% · 대금 100~2,000억 · 전일 50억↓ · 고가=20일 최고 · 5일선 이격 ≤107%" },
     { key: "초강세업글_돌파", desc: "300일 EMA+2σ & 엔벨로프(30,10) 동시 돌파 · 5일선>224일선 · 5일 거래량 50만주↑ · 대금 100억↑" },
+    { key: "초강세 시그널", desc: "정규장 전용 · 돌파 직전 -8~0% 선취매 · 5일선 이격 ≤107% · 설거지(장대음봉·윗꼬리) 차단 · 돌파 시 절반 익절" },
     { key: "정배열_이격", desc: "5·20일선 60일선 돌파 · 이격 105~112% · RSI 50~65 · 양봉 · 대금 50억↑" },
   ];
 
@@ -5951,6 +5954,12 @@
       }
       if (s.prevHit) {
         gridHtml += `<div class="kv" style="grid-column:1/-1"><div class="kv-k">재포착 · 이전 돌파 이력</div><div class="kv-v" style="font-size:12px">${escHtml(s.prevBreakout || "이력 있음")}</div></div>`;
+      }
+      if (s.prevSignal) {
+        gridHtml += `<div class="kv" style="grid-column:1/-1"><div class="kv-k">🔥 시그널 출신 확정 돌파</div><div class="kv-v" style="font-size:12px;color:#ffd166">${escHtml(s.prevSignal)}</div></div>`;
+      }
+      if (s.triggerPrice > 0) {
+        gridHtml += `<div class="kv" style="grid-column:1/-1"><div class="kv-k">목표 돌파가 (초강세 기준)</div><div class="kv-v" style="font-size:12px;color:#ffd166">${Number(s.triggerPrice).toLocaleString()}원 (${s.distToBreakout}%) · 돌파 시 절반 익절/잔여 본전·5일선</div></div>`;
       }
     }
     if (s.holding) {

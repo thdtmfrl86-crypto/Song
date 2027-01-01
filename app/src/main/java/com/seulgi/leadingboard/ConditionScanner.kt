@@ -62,7 +62,7 @@ object ConditionScanner {
     const val MARKET_CLOSE_MINUTE = 20 * 60 + 5
 
     val SCAN_INTERVAL_SECS = listOf(10, 30, 60, 180, 300)
-    val SCAN_FORMULAS = listOf("세력_돌파", "초강세업글_돌파", "정배열_이격")
+    val SCAN_FORMULAS = listOf("세력_돌파", "초강세업글_돌파", "초강세 시그널", "정배열_이격")
     private val SCAN_EXCLUDE_KEYWORDS = listOf(
         "스팩", "리츠", "KODEX", "TIGER", "ACE", "SOL", "RISE", "PLUS", "HANARO", "ETF", "ETN"
     )
@@ -131,6 +131,9 @@ object ConditionScanner {
     ) {
         var prevHit: Boolean = false
         var prevBreakout: String = ""
+        var prevSignal: String = ""
+        var distToBreakout: Double = 0.0
+        var triggerPrice: Long = 0L
         var firstSeen: String = ""
 
         // v1.7 체크 신호등 입력값
@@ -162,6 +165,9 @@ object ConditionScanner {
             put("session", "KRX")
             put("prevHit", prevHit)
             put("prevBreakout", prevBreakout)
+            put("prevSignal", prevSignal)
+            put("distToBreakout", distToBreakout)
+            put("triggerPrice", triggerPrice)
             put("firstSeen", firstSeen)
             put("disp5", Math.round(disp5 * 10.0) / 10.0)
             put("prev_tv_eok", prevTvEok)
@@ -204,6 +210,14 @@ object ConditionScanner {
         val ms = lastScanDoneAt(ctx)
         if (ms <= 0L) return "--:--"
         return SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = kst }.format(Date(ms))
+    }
+
+    // 정규장 창: 평일 09:00~15:30 KST (초강세 시그널 자동 스캔 전용)
+    fun isRegularMarketWindow(cal: Calendar = Calendar.getInstance(kst)): Boolean {
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) return false
+        val minute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return minute in (9 * 60)..(15 * 60 + 30)
     }
 
     // 자동 스캔 창: 평일 07:50~20:05 KST (주말 제외)
@@ -251,7 +265,7 @@ object ConditionScanner {
             scanExecutor.execute {
                 val startedAt = System.currentTimeMillis()
                 val payload = try {
-                    buildConditionScan(appCtx, startedAt) { obj -> onProgress?.invoke(obj) }
+                    buildConditionScan(appCtx, startedAt, auto) { obj -> onProgress?.invoke(obj) }
                 } catch (e: Exception) {
                     JSONObject().apply {
                         put("error", e.message ?: e.javaClass.simpleName)
@@ -888,7 +902,8 @@ object ConditionScanner {
         cand: ScanCandidate,
         startCompact: String,
         endCompact: String,
-        lastTraded: String
+        lastTraded: String,
+        allowSignal: Boolean
     ): List<ScanHit> {
         val txt = fetchText(scanChartUrl(cand.code, startCompact, endCompact), 8000, 1_048_576)
         val rows = parseChartRows(txt)
@@ -999,6 +1014,65 @@ object ConditionScanner {
                 ) {
                     addHit("초강세업글_돌파")
                 }
+
+                // 4. 초강세 시그널 (정규장 전용 · 초강세업글_돌파 쌍둥이 뼈대 + 설거지 5중 차단 선취매)
+                if (allowSignal && val0 >= 5_000_000_000.0) {
+                    val trigS = max(bb300Upper, env30Upper)
+                    val distS = if (trigS > 0.0) (c0.toDouble() - trigS) / trigS * 100.0 else 999.0
+                    val notYet = !(c0.toDouble() > bb300Upper && c0.toDouble() > env30Upper)
+                    val disp5S = if (ma5u > 0.0) (c0.toDouble() / ma5u) * 100.0 else 999.0
+                    val nearHigh = if (h0 > 0L) (c0 - h0).toDouble() / h0.toDouble() >= -0.04 else false
+                    if (distS in -8.0..0.0 && notYet && c0 > o0 &&
+                        cand.rate in 1.0..7.0 && disp5S <= 107.0 && nearHigh
+                    ) {
+                        val v20Prev = vols.copyOfRange(n - 21, n - 1).sum() / 20.0
+                        var badDump = false
+                        for (j in max(1, n - 21) until n - 1) {
+                            val prevC = rows[j - 1].c
+                            if (prevC > 0L &&
+                                (rows[j].c - prevC).toDouble() / prevC.toDouble() <= -0.07 &&
+                                rows[j].v.toDouble() >= 1.5 * v20Prev
+                            ) {
+                                badDump = true
+                                break
+                            }
+                        }
+                        var badWick = false
+                        if (!badDump) {
+                            for (j in max(1, n - 11) until n - 1) {
+                                val rng = rows[j].h - rows[j].l
+                                if (rng > 0L &&
+                                    (rows[j].h - max(rows[j].o, rows[j].c)).toDouble() / rng.toDouble() >= 0.50 &&
+                                    rows[j].v.toDouble() >= 1.5 * v20Prev
+                                ) {
+                                    badWick = true
+                                    break
+                                }
+                            }
+                        }
+                        if (!badDump && !badWick) {
+                            matched.add(
+                                ScanHit(
+                                    formula = "초강세 시그널",
+                                    code = cand.code,
+                                    name = cand.name,
+                                    cp = c0,
+                                    op = o0,
+                                    hi = h0,
+                                    lo = l0,
+                                    prev = c1,
+                                    rate = round2(cand.rate),
+                                    tvEok = Math.round(val0 / 100_000_000.0)
+                                ).apply {
+                                    disp5 = disp5S
+                                    prevTvEok = Math.round(val1 / 100_000_000.0)
+                                    distToBreakout = round2(distS)
+                                    triggerPrice = Math.round(trigS)
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -1008,6 +1082,7 @@ object ConditionScanner {
     private fun buildConditionScan(
         ctx: Context,
         startedAt: Long,
+        auto: Boolean,
         onProgress: ((JSONObject) -> Unit)?
     ): JSONObject {
         fun progress(done: Int, total: Int, phase: String) {
@@ -1088,11 +1163,12 @@ object ConditionScanner {
         progress(0, total, "scan")
 
         // 2) 후보 전 종목 일봉 병렬 스캔 (12스레드) + 16종목마다 진행률 전송
+        val allowSignal = !auto || isRegularMarketWindow()
         val done = AtomicInteger(0)
         val futures = cands.map { c ->
             scanExecutor.submit(Callable {
                 val hits = try {
-                    scanOneStock(c, startCompact, todayCompact, lastTraded)
+                    scanOneStock(c, startCompact, todayCompact, lastTraded, allowSignal)
                 } catch (_: Exception) {
                     emptyList<ScanHit>()
                 }
@@ -1140,7 +1216,27 @@ object ConditionScanner {
         }
         if (histDirty) prefs.edit().putString("breakout_history", hist.toString()).apply()
 
-        // 4) 정배열_이격: 이력에 있으면 prevHit=true (앱에서는 전체를 보여 주고 '재포착' 뱃지로 강조)
+        // 3-1) 초강세 시그널 이력 저장/조회 (SharedPreferences) — 이후 초강세업글_돌파 시 '🔥 시그널 출신' 표시
+        val sigHist = try {
+            JSONObject(prefs.getString("signal_history", "{}") ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        var sigHistDirty = false
+        for (h in allHits) {
+            if (h.formula == "초강세 시그널") {
+                sigHist.put(h.code, JSONObject().apply {
+                    put("name", h.name)
+                    put("price", h.cp)
+                    put("trigger_price", h.triggerPrice)
+                    put("date", lastTradedIso)
+                })
+                sigHistDirty = true
+            }
+        }
+        if (sigHistDirty) prefs.edit().putString("signal_history", sigHist.toString()).apply()
+
+        // 4) 정배열_이격: 이력에 있으면 prevHit=true · 초강세업글_돌파: 시그널 이력에 있으면 prevSignal 연결
         for (h in allHits) {
             if (h.formula == "정배열_이격") {
                 val ent = hist.optJSONObject(h.code)
@@ -1153,6 +1249,12 @@ object ConditionScanner {
                     }
                     h.prevHit = true
                     h.prevBreakout = "${list.joinToString(", ")} (${ent.optString("last_date")})"
+                }
+            } else if (h.formula == "초강세업글_돌파") {
+                val sEnt = sigHist.optJSONObject(h.code)
+                if (sEnt != null) {
+                    val pFmt = String.format(Locale.US, "%,d원", sEnt.optLong("price", 0L))
+                    h.prevSignal = "${sEnt.optString("date")} ($pFmt)"
                 }
             }
         }
@@ -1211,12 +1313,18 @@ object ConditionScanner {
         // 4-4) v1.7 일별 포착 기록 (SharedPreferences · 최근 30일)
         val recordsJson = updateDailyRecords(ctx, allHits)
 
-        // 5) 결과 JSON — 섹션별 정렬(정배열_이격은 재포착 우선, 그다음 등락률·거래대금 순)
-        val formulas = listOf("세력_돌파", "초강세업글_돌파", "정배열_이격")
+        // 5) 결과 JSON — 섹션별 정렬(정배열_이격은 재포착 우선, 초강세업글_돌파는 시그널 출신 우선)
+        val formulas = SCAN_FORMULAS
         val resultsJson = JSONObject()
         for (formula in formulas) {
             val list = allHits.filter { it.formula == formula }.sortedWith(
-                compareByDescending<ScanHit> { if (formula == "정배열_이격") it.prevHit else false }
+                compareByDescending<ScanHit> {
+                    when (formula) {
+                        "정배열_이격" -> it.prevHit
+                        "초강세업글_돌파" -> it.prevSignal.isNotEmpty()
+                        else -> false
+                    }
+                }
                     .thenByDescending { it.rate }
                     .thenByDescending { it.tvEok }
             )
